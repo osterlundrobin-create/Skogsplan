@@ -157,6 +157,21 @@ aside.mini .pane,aside.mini .tabs{display:none}
 .hzbadge{background:#7b1fa2;color:#fff;border:2px solid #fff;border-radius:50%;font:800 12px/14px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 #drawbar button{min-height:38px}
 #drawgps{font-weight:700}
+#ctltoggle{position:sticky;top:-6px;z-index:3}
+#ctlclose{display:none}
+@media (max-width:860px){#ctlclose{display:block;width:100%;margin-top:6px}}
+.rem.click,.act-item.click{cursor:pointer}
+.chkgrid{display:grid;gap:8px;margin:8px 0}
+.chk{display:block;text-align:left;width:100%;background:#fff;border:1px solid var(--line);border-left:5px solid #9e9e9e;border-radius:10px;padding:10px 12px;font:inherit;color:inherit;cursor:pointer;margin:4px 0}
+.chk b{display:block;font-size:15px}.chk span{display:block;font-size:12px;color:var(--mut);margin-top:2px}.chk em{display:block;font-style:normal;font-size:12px;margin-top:5px;font-weight:600}
+.chk.ok{border-left-color:#43a047}.chk.warn{border-left-color:#f9a825}.chk.bad{border-left-color:#c62828}
+.gstep{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin-top:12px;font-weight:700}
+.gbox{background:#f6f8f5;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
+.ib{display:inline-block;width:17px;height:17px;border-radius:50%;background:#dfe9de;color:var(--g);font:700 11px/17px system-ui,sans-serif;text-align:center;border:0;cursor:pointer;vertical-align:middle;margin-left:3px;padding:0;font-style:italic}
+.basis{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;background:#eceff1;color:#455a64;margin-left:4px;font-weight:600;vertical-align:middle}
+.basis.m{background:#e8f5e9;color:#1b5e20}.basis.i{background:#fff4d6;color:#7a5b00}.basis.r{background:#e3f2fd;color:#0d47a1}
+.hzpt.t-gammal{background:#827717}
+#askdlg .box{max-width:440px}
 @media (max-width:860px){
  main{grid-template-columns:1fr;grid-template-rows:56% 44%}
  aside{border-left:0;border-top:1px solid var(--line)}
@@ -214,6 +229,7 @@ aside.mini .pane,aside.mini .tabs{display:none}
       <button class="lnk" type="button" data-do="fornlist" style="text-align:left">Visa fornminnen som lista</button>
       <div class="lrhead">Naturvård och hänsyn</div>
       <div id="hzctl"></div>
+      <button class="btn sec" id="ctlclose" type="button">Stäng kartlager</button>
       <button class="btn sec" id="drawbtn" type="button">Rita eget bestånd</button>
       <button class="btn sec" id="quickbtn" type="button">Snabbmätning</button>
       <div class="small muted">Koordinater: högerklicka eller håll in på kartan</div>
@@ -247,6 +263,7 @@ aside.mini .pane,aside.mini .tabs{display:none}
   <div id="mpanel"></div>
 </div>
 <div id="quickdlg" class="modal" hidden><div class="box" id="quickbox"></div></div>
+<div id="askdlg" class="modal" hidden><div class="box" id="askbox"></div></div>
 <div id="prepdlg" class="modal" hidden><div class="box" id="prepbox" style="max-width:580px"></div></div>
 <div id="standdlg" class="modal" hidden><div class="box" id="standdlgbox"></div></div>
 <div id="loginview" hidden>
@@ -269,9 +286,10 @@ let STANDS = {"type":"FeatureCollection","features":[]};
 const STANDS_EMBEDDED = STANDS.features.length>0;   // i den publika webbversionen är beståndsdatan inte inbyggd utan hämtas efter inloggning
 const PROP = '65-407-1-27';
 const LS_KEY = 'skogsplan:' + PROP + ':v1';
-const ACTION_TYPES = ['Plantering','Markberedning','Slyröjning','Iståndsättningsröjning','Gallring','Avlägsnande av överståndare','Slutavverkning','Annat'];
+const ACTION_TYPES = ['Plantering','Markberedning','Slyröjning','Iståndsättningsröjning','Gallring','Avlägsnande av överståndare','Slutavverkning','Dikning','Annat'];
+function drainInfo(id){const ys=actions.filter(a=>a.standId===id&&a.status==='utford'&&(a.type==='Dikning'||(a.type==='Annat'&&/dik/i.test((a.sub||'')+' '+(a.note||''))))).map(a=>a.date?+String(a.date).slice(0,4):+a.year).filter(Boolean);return ys.length?Math.max(...ys):null;}
 const VOL_TYPES = ['Gallring','Avlägsnande av överståndare','Slutavverkning','Annat'];
-const APP_VERSION='2026-11-28 (omgång 9)';
+const APP_VERSION='2026-11-29 (omgång 10)';
 const DEMO_BANNER=false;   // true i demofilen som delas med andra
 const AVVERKARE=['Ålands Skogsindustrier Ab','SkogAx Åland Ab','Privat','Okänd'];
 const MAIN_TREES=['Tall','Gran','Björk'];
@@ -337,7 +355,7 @@ function sanitizeEdits(o){
   const r={};
   if(o&&typeof o==='object')for(const [k,v] of Object.entries(o)){
     const id=+k;
-    if(Number.isFinite(id)&&v&&typeof v==='object'){const e={};for(const f of [...EDIT_FIELDS,'age','ageYear','dbh','g','hojd','plantha','skogstyp','note'])if(f in v)e[f]=v[f];if(Object.keys(e).length)r[id]=e;}
+    if(Number.isFinite(id)&&v&&typeof v==='object'){const e={};for(const f of [...EDIT_FIELDS,'age','ageYear','ageSrc','dbh','g','hojd','plantha','tstp','ttgt','skogstyp','note'])if(f in v)e[f]=v[f];if(Object.keys(e).length)r[id]=e;}
   }
   return r;
 }
@@ -719,7 +737,7 @@ function coordPopup(ll){
     <table style="font-size:12px;margin:4px 0"><tr><td style="color:#666;padding-right:8px">WGS84 (N, E)</td><td>${esc(wgs)}</td></tr>
     <tr><td style="color:#666;padding-right:8px">ETRS-TM35FIN (E, N)</td><td>${esc(tm)}</td></tr>
     <tr><td style="color:#666;padding-right:8px">Bestånd</td><td>${q?`Figur ${fl(q)} (Standid ${q.id})`:'Utanför bestånden'}</td></tr></table>
-    <button class="lnk" data-do="copytxt" data-txt="${esc(wgs)}">Kopiera WGS84</button> · <button class="lnk" data-do="copytxt" data-txt="${esc(tm)}">Kopiera TM35FIN</button></div>`;
+    <button class="lnk" data-do="copytxt" data-txt="${esc(wgs)}">Kopiera WGS84</button> · <button class="lnk" data-do="copytxt" data-txt="${esc(tm)}">Kopiera TM35FIN</button>${sid!=null?`<div style="margin-top:6px"><button class="lnk" data-do="hzhere" data-lat="${ll.lat}" data-lng="${ll.lng}">Lägg till hänsyn här</button></div>`:''}</div>`;
   L.popup({maxWidth:300}).setLatLng(ll).setContent(html).openOn(map);
 }
 map.on('click',e=>{if(coordMode&&!drawMode)coordPopup(e.latlng);});
@@ -967,6 +985,7 @@ let suggest=null; // {standId, from, items:[{type,sub,year,note}]}
 let moveAid=null;
 function select(id,{zoom=false,tab=true,noGrow=false}={}){
   closeOverlays(true);
+  if(guide&&guide.sid!==id)guide=null;
   selId=id;formState=null;editMode=false;suggest=null;moveAid=null;plotForm=null;
   restyle();renderCard();renderTable();
   if(tab)showTab('card');
@@ -1045,7 +1064,7 @@ function renderCard(){
       ${p.dbh!=null?`<tr><td>Medeldiameter (Dbrh)</td><td>${nf(p.dbh,1)} cm</td></tr>`:''}
       <tr><td>Fertilitetsklass (LR-data)</td><td>${esc(p.fert)}</td></tr>
       <tr><td>Marktyp</td><td>${esc(p.mark)}</td></tr>
-      <tr><td>Dränering</td><td>${esc(p.dran)}</td></tr>
+      <tr><td>Dränering</td><td>${esc(p.dran)}${(()=>{const d=drainInfo(p.id);return d?` · <b>dikad ${d}</b> enligt åtgärd`:'';})()}</td></tr>
       <tr><td>Tillgänglighet</td><td>${esc(p.till)}</td></tr>
       <tr><td>Restriktioner</td><td>${esc(restr)}</td></tr></table>
     ${maturityHTML(p.id)}
@@ -1286,8 +1305,9 @@ function upcomingHTML(){
 }
 function remRowHTML(r){
   const key=esc(r.key);
-  return `<div class="rem rem-${r.level}"><div class="rt">${esc(r.title)}</div><div class="small muted">${esc(r.detail)}</div>
-    <div class="links"><button class="lnk" data-do="gotomap" data-sid="${r.standId}">Visa</button><button class="lnk" data-do="remdone" data-key="${key}">Klar</button></div></div>`;
+  const extra=/^chk3:|^nat7:/.test(r.key)?`<button class="lnk" data-do="guidego" data-g="plant" data-sid="${r.standId}">Kontrollera nu</button>`:'';
+  return `<div class="rem rem-${r.level} click" data-do="gotomap" data-sid="${r.standId}"><div class="rt">${esc(r.title)} ${remBasis(r)}</div><div class="small muted">${esc(r.detail)}</div>
+    <div class="links">${extra}<button class="lnk" data-do="remdone" data-key="${key}">Klar</button></div></div>`;
 }
 function remindersHTML(limit){
   const all=computeReminders(),list=limit?all.slice(0,limit):all;
@@ -1348,13 +1368,14 @@ function updateRemBadge(){
 function actItem(a,showStand){
   const p=eff(a.standId);
   const when=a.date?a.date:a.year;
-  return `<div class="act-item"><div class="top">
+  return `<div class="act-item${showStand?' click':''}" ${showStand?`data-do="gotomap" data-sid="${a.standId}"`:''}><div class="top">
       <span class="chip ${a.status}">${a.status==='utford'?'Utförd':'Planerad'}</span>
-      <b>${esc(actLabel(a))}</b><span class="muted">${esc(when)}</span>${a.status==='planerad'&&a.year<new Date().getFullYear()?'<span class="chip" style="background:#fde3e1;color:#9c2018">Försenad</span>':''}${a.vol!=null&&a.vol!==''?`<span class="muted">· ${nf(a.vol,0)} m³</span>`:''}${actChips(a)}</div>
+      <b>${esc(actLabel(a))}</b><span class="muted">${esc(when)}</span>${a.status==='planerad'&&a.year<new Date().getFullYear()?'<span class="chip" style="background:#fde3e1;color:#9c2018">Försenad</span>':''}${a.vol!=null&&a.vol!==''?`<span class="muted">· ${nf(a.vol,0)} m³</span>`:''}${actChips(a)}${planBasisChip(a)}</div>
+      ${a.basis?`<div class="small"><span class="basis m">Mätt</span> ${esc(a.basis)}</div>`:''}
       ${showStand?`<div class="small">${esc(label(p))} · ${nf(p.ha,2)} ha · ${esc(p.grp)}</div>`:''}
       ${a.note?`<div class="small muted" style="margin-top:3px">${esc(a.note)}</div>`:''}
  ${moveAid===a.id?moveBoxHTML(a):''}
-      <div class="links">${showStand?`<button class="lnk" data-do="gotomap" data-sid="${a.standId}">Visa på kartan</button>`:''}
+      <div class="links">
       ${a.status==='planerad'?`<button class="lnk" data-do="markdone" data-aid="${a.id}">Markera utförd</button><button class="lnk" data-do="move" data-aid="${a.id}">Flytta fram</button>`:''}
       ${PREP_TYPES.includes(a.type)?`<button class="lnk" data-do="prep" data-aid="${a.id}">Förbered underlag</button>`:''}
       <button class="lnk" data-do="edit" data-aid="${a.id}" data-sid="${a.standId}">Redigera</button>
@@ -1627,8 +1648,7 @@ function renderData(){
     ${importHTML()}
     <h3>Om appen</h3>
     <p class="small muted">Version: ${APP_VERSION}. Ser du ett äldre versionsnummer efter en uppdatering: stäng appen helt och öppna den igen, eller ladda om sidan hårt.</p>
-    <h3>Rensa</h3>
-    <p><button class="btn danger" data-do="wipe">Ta bort alla åtgärder (${actions.length} st)</button></p>`;
+    <p><button class="lnk" data-do="intro" type="button">Visa introduktionen igen</button></p>`;
   bindStandsImport();
   $('#boundfile').onchange=e=>{
     const file=e.target.files[0];if(!file)return;
@@ -1674,6 +1694,47 @@ document.addEventListener('click',e=>{
   else if(d==='sugadd')addSuggestions();
   else if(d==='sugskip'){suggest=null;renderCard();}
   else if(d==='gotomap')gotoMap(sid);
+  else if(d==='askok'){const cb=askCb;$('#askdlg').hidden=true;askCb=null;if(cb)cb();}
+  else if(d==='askcancel')askCancel();
+  else if(d==='gloss'){$('#quickbox').innerHTML=`<b style="font-size:17px;text-transform:capitalize">${esc(b.dataset.t)}</b><div style="line-height:1.5">${esc(GLOSS[b.dataset.t]||'')}</div><button class="btn sec" data-do="qclose" type="button">Stäng</button>`;$('#quickdlg').hidden=false;}
+  else if(d==='intro')showIntro();
+  else if(d==='introok'){$('#quickdlg').hidden=true;try{localStorage.setItem('skogsplan:intro1','1');}catch(e){}}
+  else if(d==='guidestart'){guide={sid:selId,kinds:[b.dataset.g],step:1,set:null,mpid:null,draft:{}};renderCard();const pc=$('#pane-card');if(pc)pc.scrollTop=0;}
+  else if(d==='guidego'){select(+sid,{});guide={sid:+sid,kinds:[b.dataset.g],step:1,set:null,mpid:null,draft:{}};renderCard();if(isMobile())setSize(3);}
+  else if(d==='gclose'){guide=null;renderCard();renderPtMarkers();}
+  else if(d==='gnext'){
+    if(guide.step===1){if(!guide.kinds.length){toast('Välj minst en fråga');return;}
+      if(guide.kinds.includes('slut')){const a=$('#g_age').value,src=$('#g_agesrc').value;if(a!==''){edits[guide.sid]=Object.assign({},edits[guide.sid]||{},{age:Number(a),ageYear:new Date().getFullYear(),ageSrc:src});saveActions();}}}
+    guide.step++;renderCard();
+    if(guide.step===2){const l=layers.get(guide.sid);if(l)map.fitBounds(l.getBounds().pad(0.3),{maxZoom:18});}
+    if(guide.step===3&&!guide.set){const old=latestSet(guide.sid,guide.kinds[0]);if(old&&old.pts.some(p=>!p.done)&&old.pts.every(p=>(p.gk||[]).join()===guide.kinds.join())){guide.set=old.set;renderCard();}}
+  }
+  else if(d==='gback'){if(guide.step>1)guide.step--;renderCard();}
+  else if(d==='gdraw'){toast('Rita delen på kartan. När du sparat kommer du tillbaka till guiden.');startDraw({mode:'stand'});}
+  else if(d==='glay'){
+    const n=Math.max(1,Math.min(30,parseInt($('#g_n').value,10)||5)),pts=genSamplePoints(guide.sid,n),set='g-'+uid(),sd=todayStr(),dir=Math.floor(Math.random()*360);
+    pts.forEach((p,i)=>plots.push({id:uid(),standId:guide.sid,kind:'point',nr:i+1,of:pts.length,lat:Math.round(p[0]*1e6)/1e6,lon:Math.round(p[1]*1e6)/1e6,done:false,set,setDate:sd,gk:guide.kinds.slice(),dir,created:new Date().toISOString()}));
+    guide.set=set;saveActions();renderCard();toast(`${pts.length} ytor utlagda`);
+  }
+  else if(d==='gmeas'){const pid=b.dataset.pid;guide.mpid=pid;guide.draft={};const ms=gMeasFor(pid);ms.forEach(m=>{if(m.kind==='plant'){guide.draft.g_r=String(m.radius);PSP.forEach(s=>guide.draft['g_c_'+s]=String((m.counts||{})[s]??''));guide.draft.g_ph=m.height??'';guide.draft.g_sly=m.sly;}else{guide.draft.g_baf=String(m.baf);PSP.forEach(s=>guide.draft['g_rc_'+s]=String((m.counts||{})[s]??''));guide.draft.g_meanH=m.meanH??'';guide.draft.g_topH=m.topH??'';guide.draft.g_stems=m.stems100??'';guide.draft.g_dbhs=(m.dbhs||[]).join(', ');}});renderCard();}
+  else if(d==='gcancel'){guide.mpid=null;guide.draft={};renderCard();}
+  else if(d==='gsave')gSaveForm(b.dataset.pid);
+  else if(d==='gcam')openMeasure('height',{standId:guide.sid,pointId:guide.mpid,guideField:b.dataset.f});
+  else if(d==='gmove'){const p=plots.find(x=>x.id===b.dataset.pid);if(!p)return;
+    if(!confirm('Flytta ytan 15 m?\n\nFlytta bara om ytan hamnar på något som inte hör till det du mäter, till exempel en väg, ett dike, vatten eller en annan figur. Är det en bergknall eller en glesare del av beståndet ska ytan mätas som den är, även med 0. Annars blir resultatet för högt.'))return;
+    const r=(p.dir||0)*Math.PI/180;p.lat=Math.round((p.lat+15*Math.cos(r)/110574)*1e6)/1e6;p.lon=Math.round((p.lon+15*Math.sin(r)/(111320*Math.cos(p.lat*Math.PI/180)))*1e6)/1e6;p.moved=(p.moved||0)+1;saveActions();renderCard();toast(`Yta ${p.nr} flyttad 15 m mot ${bearingDir(0,0,Math.cos(r),Math.sin(r))}`);}
+  else if(d==='gskip'){const p=plots.find(x=>x.id===b.dataset.pid);if(!p)return;if(!confirm('Hoppa över ytan?\n\nGör det bara om ytan inte går att mäta, till exempel om den ligger i vatten. Resultatet visar hur många ytor som mätts.'))return;p.skipped=true;p.done=true;saveActions();renderCard();}
+  else if(d==='gunskip'){const p=plots.find(x=>x.id===b.dataset.pid);if(p){p.skipped=false;p.done=gMeasFor(p.id).length>0;saveActions();renderCard();}}
+  else if(d==='gresult'){guide.step=4;guide.mpid=null;renderCard();const pc=$('#pane-card');if(pc)pc.scrollTop=0;}
+  else if(d==='gremdone'){remDone[b.dataset.key]=todayStr();saveActions();renderActs();renderCard();toast('Påminnelsen markerades som klar');}
+  else if(d==='gaddact'){const t=b.dataset.t;actions.push({id:uid(),standId:guide?guide.sid:selId,created:new Date().toISOString(),status:'planerad',type:t,sub:b.dataset.sub||'',mix:t==='Plantering'&&b.dataset.sub?{[b.dataset.sub==='Björk'?'Björk':b.dataset.sub]:100}:null,plan:null,year:+b.dataset.y,date:null,vol:null,note:'',avverkare:'',fornyelse:'',markb:'',basis:b.dataset.basis||''});saveActions();renderActs();renderCard();toast('Åtgärden lades in som planerad');}
+  else if(d==='gplantupd'){edits[selId]=Object.assign({},edits[selId]||{},{plantha:+b.dataset.v});saveActions();afterEdit();toast('Plantantalet sparades på beståndet');}
+  else if(d==='gsavevol'){const v=+b.dataset.v,tm=scaleTM(selId,v);edits[selId]=Object.assign({},edits[selId]||{},{vol:v,timmer:tm.timmer,massa:tm.massa,g:+b.dataset.g});saveActions();afterEdit();toast('Volym och grundyta sparades. Timmer och massa ändrades i samma proportion.');}
+  else if(d==='gsavemall'){const a=Number($('#g_stp').value),t=Number($('#g_tgt').value);if(!(a>0&&t>0)){toast('Fyll i båda värdena');return;}edits[selId]=Object.assign({},edits[selId]||{},{tstp:a,ttgt:t});saveActions();renderCard();}
+  else if(d==='gsiteguide')openSiteGuide(selId);
+  else if(d==='gdbh'){edits[selId]=Object.assign({},edits[selId]||{},{dbh:+b.dataset.v});saveActions();afterEdit();toast('Medeldiametern sparades på beståndet');}
+  else if(d==='gsite'){edits[selId]=Object.assign({},edits[selId]||{},{skogstyp:b.dataset.v});$('#quickdlg').hidden=true;saveActions();afterEdit();toast('Skogstyp: '+b.dataset.v);}
+  else if(d==='hzhere'){const la=+b.dataset.lat,ln=+b.dataset.lng,s2=standAt(ln,la);if(s2==null){toast('Punkten ligger utanför bestånden');return;}map.closePopup();select(s2,{tab:false,noGrow:true});openHzNew({lat:la,lng:ln,sid:s2});}
   else if(d==='markdone')openMarkDone(b.dataset.aid);
   else if(d==='markdoneok')markDoneOk(b.dataset.aid);
   else if(d==='applyupd')applyUpd();
@@ -1687,6 +1748,8 @@ document.addEventListener('click',e=>{
   else if(d==='hznew')openHzNew();
   else if(d==='hzmk'){
     const ht=$('#hz_type').value,tx=$('#hz_text').value.trim(),how=b.dataset.how;$('#quickdlg').hidden=true;
+    if(how==='here'&&hzPos){if(HTYPES[ht].area){toast('Ytor ritas med Rita en yta. Välj en punkttyp här.');return;}plots.push({id:uid(),standId:hzPos.sid,kind:'hansyn',htype:ht,text:tx,src:'Egen',approx:false,whole:false,geom:{t:'pt',c:[Math.round(hzPos.lng*1e6)/1e6,Math.round(hzPos.lat*1e6)/1e6]},created:new Date().toISOString()});hzPos=null;saveActions();renderHansyn();renderCard();toast('Hänsyn lades till där du tryckte');return;}
+    if(how==='gps'){const o={id:uid(),standId:selId,kind:'hansyn',htype:ht,text:tx,src:'Egen',approx:true,whole:false,geom:null,created:new Date().toISOString()};plots.push(o);saveActions();renderCard();gpsAveragePointGeneric(p=>{o.geom={t:'pt',c:[Math.round(p[0]*1e6)/1e6,Math.round(p[1]*1e6)/1e6]};o.approx=false;const s3=standAt(p[0],p[1]);if(s3!=null)o.standId=s3;saveActions();renderHansyn();renderCard();toast('Placerad på din position');});return;}
     if(how==='poly'){if(!HTYPES[ht].area){toast('Den typen är en punkt. Välj Placera som punkt.');return;}startDraw({mode:'hansyn',htype:ht,text:tx,standId:selId});}
     else if(how==='whole'){plots.push({id:uid(),standId:selId,kind:'hansyn',htype:ht,text:tx,src:'Egen',approx:false,whole:true,geom:null,created:new Date().toISOString()});saveActions();renderHansyn();renderCard();toast('Hänsyn lades till');}
     else{const o={id:uid(),standId:selId,kind:'hansyn',htype:ht,text:tx,src:'Egen',approx:true,whole:false,geom:null,created:new Date().toISOString()};plots.push(o);saveActions();renderHansyn();renderCard();startHzPlace(o.id);}
@@ -1798,8 +1861,9 @@ document.addEventListener('click',e=>{
   else if(d==='clearbound'){showUserBoundary(null);try{localStorage.removeItem('skogsplan:userboundary');}catch(e){}renderData();}
   else if(d==='wipe'){if(actions.length&&confirm(`Ta bort alla ${actions.length} åtgärder? Det går inte att ångra (ta backup först).`)){actions=[];saveActions();restyle();renderCard();renderActs();renderTable();renderData();}}
 });
-document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='volcalc')volOpen=e.target.open;if(e.target&&e.target.id==='remdonelist')remDoneOpen=e.target.open;},true);
+document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='toolsdet')toolsOpen=e.target.open;if(e.target&&e.target.id==='volcalc')volOpen=e.target.open;if(e.target&&e.target.id==='remdonelist')remDoneOpen=e.target.open;},true);
 document.addEventListener('input',e=>{
+  if(guide&&e.target.form&&e.target.form.id==='gform'){guide.draft[e.target.name]=e.target.value;}
   if(e.target.form&&e.target.form.id==='editform'){const f=e.target.form;
     if(e.target.name==='timmer'||e.target.name==='massa')f.dataset.tmTouched='1';
     else if(e.target.name==='vol'&&!f.dataset.tmTouched&&e.target.value!==''){const tm=scaleTM(selId,Number(e.target.value));f.elements.timmer.value=tm.timmer;f.elements.massa.value=tm.massa;}}
@@ -1814,6 +1878,8 @@ document.addEventListener('input',e=>{
   const el=$('#mixsum');if(el){el.textContent='Summa: '+sum+' %'+(sum===100?' ✓':' (ska bli 100)');el.style.color=sum===100?'#1d5e22':'#7a5b00';}
 });
 document.addEventListener('change',e=>{
+  if(guide&&e.target.dataset&&e.target.dataset.gk){const k=e.target.dataset.gk;if(e.target.checked){if(!guide.kinds.includes(k))guide.kinds.push(k);}else guide.kinds=guide.kinds.filter(x=>x!==k);guide.kinds.sort((a,b)=>Object.keys(GKINDS).indexOf(a)-Object.keys(GKINDS).indexOf(b));renderCard();return;}
+  if(guide&&e.target.form&&e.target.form.id==='gform'){guide.draft[e.target.name]=e.target.value;return;}
   if(e.target.dataset&&e.target.dataset.imp){e.target.checked?impSel.add(e.target.dataset.imp):impSel.delete(e.target.dataset.imp);return;}
   if(e.target.id&&/^hz_(\w+)$/.test(e.target.id)&&e.target.closest('#hzctl')){prefs.hz[e.target.id.slice(3)]=e.target.checked;savePrefs();renderHansyn();renderLegend();return;}
   if(e.target.id&&/^mh_(method|eyeh|dist|sp)$/.test(e.target.id)&&meas){
@@ -2022,14 +2088,15 @@ function plotCalc(f){
 function plotsSectionHTML(id){
   const ptIds=new Set(pointsFor(id).map(p=>p.id));
   const L=plotsFor(id).filter(p=>MEAS_KINDS.includes(p.kind)&&!(p.pointId&&ptIds.has(p.pointId))),S=plotSummary(id);
-  let h=hansynHTML(id)+'<h3>Provytor och mätning</h3>';
+  if(guide&&guide.sid===id)return hansynHTML(id)+guideHTML(id);
+  let h=hansynHTML(id)+checksHTML(id)+`<details id="toolsdet" ${toolsOpen||(plotForm&&plotForm.standId===id)?'open':''} style="margin-top:10px"><summary style="cursor:pointer;color:var(--g);font-weight:600">Mätningar och verktyg</summary><div class="small muted" style="margin:4px 0">Stickprov, kameraverktyg, tidigare mätningar och volymräknaren. Stickprov räknas inte som underlag för förslag.</div>`;
   if(plotForm&&plotForm.standId===id)h+=plotFormHTML();
-  else h+=`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" data-do="newplot" data-kind="relaskop">+ Relaskop</button><button class="btn sec" data-do="newplot" data-kind="plant">+ Plantprovyta</button></div>
+  else h+=`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" data-do="newplot" data-kind="relaskop">Stickprov: relaskop</button><button class="btn sec" data-do="newplot" data-kind="plant">Stickprov: plantyta</button></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn sec" data-do="measure" data-mode="height">Höjdmätning (kamera)</button><button class="btn sec" data-do="measure" data-mode="relaskop">Digitalt relaskop (kamera)</button></div>`;
   if(S.rel)h+=`<p class="small"><b>Grundyta (relaskop):</b> medel ${nf(S.rel.tot,1)} m²/ha av ${S.rel.n} ytor (Tall ${nf(S.rel.g.Tall,1)}, Gran ${nf(S.rel.g.Gran,1)}, Björk ${nf(S.rel.g['Björk'],1)}, Övrigt ${nf(S.rel.g['Övrigt'],1)}). <button class="lnk" data-do="useg">Använd som beståndets grundyta</button></p>`;
   if(S.plant){const P=S.plant;h+=`<p class="small"><b>Plantbestånd:</b> medel ${nf(P.avg.tot,0)} plantor/ha av ${P.n} ytor. Gräns för ${esc(P.main.toLowerCase())}: ${P.req}/ha. <span class="chip ${P.ok?'utford':''}" style="${P.ok?'':'background:#fff1c9'}">${P.ok?'Godtagbart':P.near?'Nära gränsen (inom 200/ha kan godtas vid avvikande förhållanden)':'Under kravet'}</span></p>`;}
   if(S.height)h+=`<p class="small"><b>Höjd:</b> medel ${nf(S.height.mean,1)} m av ${S.height.n} träd (${Object.entries(S.height.by).map(([k,v])=>`${esc(k)} ${nf(v.mean,1)} m`).join(', ')}). <button class="lnk" data-do="useh">Använd som beståndets medelhöjd</button></p>`;
-  return h+updBoxHTML(id)+volCalcHTML(id)+ptsHTML(id)+(L.length&&ptIds.size?'<div class="small" style="margin-top:12px"><b>Övriga mätningar</b></div>':'')+L.map(plotItemHTML).join('');
+  return h+updBoxHTML(id)+volCalcHTML(id)+ptsHTML(id)+(L.length&&ptIds.size?'<div class="small" style="margin-top:12px"><b>Övriga mätningar</b></div>':'')+L.map(plotItemHTML).join('')+'</details>';
 }
 function savePlot(){
   const f=$('#plotform');if(!f||!plotForm)return;
@@ -2411,6 +2478,7 @@ function commitMeas(rec){
   const ctx=meas.ctx||{};
   rec.date=todayStr();rec.time=new Date().toTimeString().slice(0,5);
   if(gpsLast){rec.lat=Math.round(gpsLast[0]*1e6)/1e6;rec.lon=Math.round(gpsLast[1]*1e6)/1e6;}
+  if(ctx.guideField&&guide&&rec.kind==='height'){guide.draft[ctx.guideField]=String(rec.height);}
   if(ctx.standId!=null){
     if(ctx.pointId)rec.pointId=ctx.pointId;
     plots.push({id:uid(),standId:ctx.standId,created:new Date().toISOString(),...rec});
@@ -2549,13 +2617,14 @@ function genSamplePoints(standId,n){
   const rings=poly.map(r=>r.map(c=>[(c[0]-lon0)*kx,(c[1]-lat0)*ky]));
   let minX=1e12,minY=1e12,maxX=-1e12,maxY=-1e12;
   rings[0].forEach(p=>{minX=Math.min(minX,p[0]);minY=Math.min(minY,p[1]);maxX=Math.max(maxX,p[0]);maxY=Math.max(maxY,p[1]);});
-  const area=Math.max(1,ringAreaPlanar(rings[0])-rings.slice(1).reduce((a,r)=>a+ringAreaPlanar(r),0));
+  const kids=(CHILDREN.get(standId)||[]).map(cid=>{const c=customStands.find(x=>x.id===cid);return c?c.ring.map(p=>[(p[0]-lon0)*kx,(p[1]-lat0)*ky]):null;}).filter(Boolean);
+  const area=Math.max(1,ringAreaPlanar(rings[0])-rings.slice(1).reduce((a,r)=>a+ringAreaPlanar(r),0)-kids.reduce((a,r)=>a+ringAreaPlanar(r),0));
   let step=Math.sqrt(area/n)*1.15,pts=[];
   for(let it=0;it<60;it++){
     pts=[];let rowNo=0;
     for(let y=minY+step/2;y<maxY;y+=step,rowNo++){
       const row=[];
-      for(let x=minX+step/2;x<maxX;x+=step)if(ptPolyDist(x,y,rings)>=Math.min(8,step/3))row.push([x,y]);
+      for(let x=minX+step/2;x<maxX;x+=step)if(ptPolyDist(x,y,rings)>=Math.min(8,step/3)&&!kids.some(r=>polyContains([r],[x,y])))row.push([x,y]);
       pts.push(...(rowNo%2?row.reverse():row));
     }
     if(pts.length>=n)break;
@@ -2607,7 +2676,9 @@ function renderPtMarkers(){
   ptGroup.clearLayers();
   plots.filter(p=>p.kind==='point'&&p.lat!=null&&(!p.done||ptShowSets.has(ptSetKey(p)))).forEach(p=>{
     const icon=p.done?L.divIcon({className:'ptmark small',html:String(p.nr),iconSize:[16,16],iconAnchor:[8,8],popupAnchor:[0,-8]}):L.divIcon({className:'ptmark',html:String(p.nr),iconSize:[24,24],iconAnchor:[12,12],popupAnchor:[0,-10]});
-    L.marker([p.lat,p.lon],{icon,keyboard:false,title:`Provyta ${p.nr} av ${p.of}`}).bindPopup(()=>ptPopupHTML(p.id)).addTo(ptGroup);
+    const drag=!!(guide&&guide.set===p.set&&!p.done);
+    const mk=L.marker([p.lat,p.lon],{icon,keyboard:false,draggable:drag,title:`Provyta ${p.nr} av ${p.of}`}).bindPopup(()=>ptPopupHTML(p.id)).addTo(ptGroup);
+    if(drag)mk.on('dragend',ev=>{const ll=ev.target.getLatLng();p.lat=Math.round(ll.lat*1e6)/1e6;p.lon=Math.round(ll.lng*1e6)/1e6;p.movedMap=true;saveActions();renderCard();toast(`Yta ${p.nr} flyttad på kartan`);});
   });
 }
 function updateNav(){
@@ -2690,11 +2761,12 @@ const HTYPES={
   myr:{n:'Myr, kärr och våtmark',c:'#6d4c41',area:true,sym:'M'},
   natur:{n:'Höga naturvärden',c:'#2e7d32',area:true,sym:'N'},
   trad:{n:'Fredat eller särskilt träd',c:'#33691e',sym:'T'},
+  gammal:{n:'Gammalt grovt träd',c:'#827717',sym:'G'},
   orn:{n:'Örn',c:'#6a1b9a',sym:'Ö'},
   forn:{n:'Fornlämning (egen anteckning)',c:'#5d4037',sym:'F'},
   annat:{n:'Annat hänsyn',c:'#ad1457',sym:'!'}
 };
-prefs.hz=Object.assign({kantzon:true,myr:true,natur:true,trad:true,orn:true,forn:true,annat:true,badge:true},prefs.hz||{});
+prefs.hz=Object.assign({kantzon:true,myr:true,natur:true,trad:true,gammal:true,orn:true,forn:true,annat:true,badge:true},prefs.hz||{});
 const hansynFor=id=>plots.filter(p=>p.kind==='hansyn'&&p.standId===id);
 const hzGroup=L.layerGroup().addTo(map),hzBadgeGroup=L.layerGroup().addTo(map);
 let hzPlace=null;
@@ -2725,6 +2797,8 @@ function renderHansyn(){
   all.forEach(o=>{
     if(!perStand.has(o.standId))perStand.set(o.standId,[]);perStand.get(o.standId).push(o);
     const T=HTYPES[o.htype]||HTYPES.annat;if(!prefs.hz[o.htype in HTYPES?o.htype:'annat'])return;
+    if(!(o.whole||(o.geom&&(o.geom.t==='pt'||o.geom.t==='poly'))))return;   // okänt läge visas inte på kartan
+    if(!(T.area&&(o.whole||o.geom.t==='poly'))&&map.getZoom()<15)return;     // symboler bara inzoomat
     let lyr=null;
     if(T.area&&(o.whole||(o.geom&&o.geom.t==='poly'))){
       const coords=o.whole?byId.get(o.standId).geometry.coordinates.map(poly=>poly.map(r=>r.map(c=>[c[1],c[0]]))):[o.geom.r.map(c=>[c[1],c[0]])];
@@ -2741,10 +2815,11 @@ function renderHansyn(){
     lyr.bindPopup(()=>hzPopup(o));
   });
   if(prefs.hz.badge){
-    const forn=lrFornInStand();
+    const z=map.getZoom(),forn=LRV.groups.forn?new Map():lrFornInStand();
     new Set([...perStand.keys(),...forn.keys()]).forEach(id=>{
       const f=byId.get(id);if(!f)return;
       const os=perStand.get(id)||[],fs=forn.get(id)||[];
+      if(z>=15&&!os.some(o=>!(o.whole||o.geom))&&!fs.length)return;   // inzoomat syns symbolerna i stället
       const html=`<b>Hänsyn i figur ${esc(fl(eff(id)))}</b>`+os.map(o=>`<div class="small">• ${esc((HTYPES[o.htype]||HTYPES.annat).n)}: ${esc(o.text||'')}${o.approx?' (läge ungefärligt)':''}</div>`).join('')+fs.map(t=>`<div class="small">• Fornminne enligt LR: ${esc(t)}</div>`).join('')+`<div style="margin-top:6px"><button class="lnk" data-do="goto" data-sid="${id}">Visa bestånd</button></div>`;
       L.marker(labelPoint(f),{icon:L.divIcon({className:'hzbadge',html:'!',iconSize:[18,18],iconAnchor:[-12,20]}),keyboard:false,title:'Hänsyn'}).bindPopup(html).addTo(hzBadgeGroup);
     });
@@ -2768,11 +2843,13 @@ function hansynHTML(id){
   if(!os.length&&!forn.length)h+='<p class="small muted">Inga hänsynsobjekt antecknade.</p>';
   return h+`<p><button class="btn sec" data-do="hznew" type="button">+ Lägg till hänsyn</button></p>`;
 }
-function openHzNew(){
+let hzPos=null;
+function openHzNew(pos){
+  hzPos=pos||null;
   $('#quickbox').innerHTML=`<b style="font-size:17px">Nytt hänsynsobjekt</b><div class="small muted">Figur ${esc(fl(eff(selId)))}.</div>
     <label>Typ<select id="hz_type">${Object.entries(HTYPES).map(([k,T])=>`<option value="${k}">${esc(T.n)}</option>`).join('')}</select></label>
     <label>Beskrivning<input id="hz_text" placeholder="Till exempel: fridlyst oxel vid stigen"></label>
-    <button class="btn" data-do="hzmk" data-how="pt" type="button">Placera som punkt på kartan</button>
+    ${hzPos?`<button class="btn" data-do="hzmk" data-how="here" type="button">Spara här, där du tryckte</button>`:`<button class="btn" data-do="hzmk" data-how="pt" type="button">Placera som punkt på kartan</button><button class="btn" data-do="hzmk" data-how="gps" type="button">Placera på min position (GPS)</button>`}
     <button class="btn" data-do="hzmk" data-how="poly" type="button">Rita en yta</button>
     <button class="btn sec" data-do="hzmk" data-how="whole" type="button">Gäller hela figuren</button>
     <button class="btn sec" data-do="qclose" type="button">Avbryt</button>`;
@@ -2950,6 +3027,291 @@ function doImport(){
   saveActions();restyle();renderCard();renderActs();renderTable();renderData();renderHansyn();
   toast(n?`${n} poster lades in`:'Inget att lägga in');
 }
+
+
+/* ---------- Guidade kontroller: plantbestånd, virke, gallring (Tapio), slutavverkning (förordningen) ---------- */
+let guide=null,toolsOpen=false;
+const GKINDS={
+  plant:{q:'Är plantbeståndet godkänt?',sub:'Räkna plantorna på utlagda ytor. Resultatet jämförs med lagens krav på plantor per hektar.',
+    need:['Snöre eller käpp på 3,99 m, som ger en yta på 50 m²','Telefonen med GPS påslagen'],
+    how:'Vid varje yta: sätt en pinne i mitten och räkna friska, livskraftiga plantor inom 3,99 m, per trädslag. Två plantor närmare än 0,5 m räknas som en.'},
+  vol:{q:'Hur mycket virke står här?',sub:'Relaskop och trädhöjd ger volym per hektar enligt Nyyssönens tabell på ditt relaskopkort.',
+    need:['Relaskop (din orange bricka, faktor 1)','Telefonen för höjdmätning, eller en höjdmätare'],
+    how:'Vid varje yta: räkna träden med relaskopet per trädslag. På minst två ytor mäter du också höjden på ett medelgrovt träd.'},
+  gall:{q:'Är det dags att gallra?',sub:'Grundyta och övre höjd jämförs med Tapios gallringsmallar. Appen föreslår aldrig gallring utan mätning.',
+    need:['Relaskop','Telefonen för höjdmätning','Gärna ett snöre på 5,64 m för att räkna stammar (yta 100 m²)'],
+    how:'Vid varje yta: räkna träden med relaskopet, mät höjden på det högsta trädet inom 5,64 m och räkna gärna stammarna inom samma radie.'},
+  slut:{q:'Får figuren slutavverkas?',sub:'Medeldiameter eller ålder jämförs med skogsvårdsförordningens gränser för förnyelsemognad.',
+    need:['Relaskop','Klave eller måttband för diameter i brösthöjd (1,3 m)','Uppgift om ålder: årsringar på en färsk stubbe, planteringsår eller planen'],
+    how:'Vid varje yta: räkna träden med relaskopet och mät diametern i brösthöjd på varje träd du räknat.'}
+};
+const GLOSS={
+  'grundyta':'Grundyta är summan av alla stammars tvärsnittsyta i brösthöjd (1,3 m), i kvadratmeter per hektar. Med relaskop faktor 1 är antalet räknade träd lika med grundytan.',
+  'övre höjd':'Övre höjd är medelhöjden av de 100 grövsta träden per hektar. I praktiken mäter du höjden på det högsta trädet inom 5,64 m från ytans mitt, alltså en yta på 100 m².',
+  'relaskop':'Du står i ytans mitt och vrider dig ett helt varv med relaskopet i brösthöjd. Ett träd som är bredare än öppningen räknas som 1, lika brett som ½ och smalare som 0. Med faktor 1 är summan grundytan i m²/ha.',
+  'skogstyp':'Skogstypen beskriver markens bördighet och avgörs av vad som växer på marken: örter, blåbär, lingon, ljung eller lav. Den styr vilka gränser som gäller för gallring och slutavverkning.',
+  'utlagda ytor':'Ytorna fördelas jämnt över figuren så att medelvärdet blir rättvisande. Mät ytan där den hamnar, även om det är glest där. Annars blir resultatet för högt.',
+  'förnyelsemognad':'Enligt skogsvårdsförordningen får ett bestånd förnyas när den grundytevägda medeldiametern eller åldern har nått gränsen för trädslag och skogstyp.',
+  'stamantal':'Antal träd per hektar. Räkna stammarna inom 5,64 m (100 m²) och multiplicera med 100. Appen räknar om åt dig.',
+  'medeldiameter':'Den grundytevägda medeldiametern. Mät diametern i brösthöjd på varje träd du räknar med relaskopet. Medelvärdet av dem är just den grundytevägda medeldiametern, eftersom relaskopet väljer träden i proportion till deras grundyta.',
+  'stämplingsgräns':'Stämplingsgränsen i Tapios gallringsmall anger när det är dags att gallra. Ligger grundytan över gränsen vid den uppmätta övre höjden är det dags.',
+  'målsatt bestånd':'Den grundyta som ska stå kvar efter gallringen enligt Tapios mall. Tapio godtar ±2 m²/ha.',
+  'delbestånd':'En del av en figur som ser annorlunda ut, till exempel en bergknall eller en stormfälld del. Ritas den som delbestånd räknas den bort från figurens areal och volym, och provytorna hamnar inte där.'
+};
+const ib=t=>`<button class="ib" type="button" data-do="gloss" data-t="${esc(t)}" aria-label="Förklaring: ${esc(t)}">i</button>`;
+const FIRST_THIN={Tall:{frisk:{h:[13,15],n:[1000,1200]},torr:{h:[13,15],n:[1000,1200]},karg:{h:[12,14],n:[900,1100]}},
+  Gran:{lundartad:{h:[13,15],n:[1000,1200]},frisk:{h:[13,15],n:[1000,1200]}},
+  'Vårtbjörk':{lundartad:{h:[13,15],n:[700,800]},frisk:{h:[13,15],n:[700,800]}}};
+const CROWN={Tall:40,Gran:60,'Vårtbjörk':50};
+const SITE_N={lundartad:'lundartad mo',frisk:'frisk mo',torr:'torr mo',karg:'karg mo'};
+function siteOf(st){if(!st)return null;if(st==='Lund (lundartad)'||st==='Harsyre-blåbärstyp')return 'lundartad';if(st==='Blåbärstyp')return 'frisk';if(st==='Lingontyp')return 'torr';return 'karg';}
+const avgOf=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
+const gMeasFor=pid=>plots.filter(m=>m.pointId===pid&&(m.kind==='plant'||m.kind==='relaskop'));
+function latestSet(sid,kind){
+  const m=new Map();
+  plots.filter(p=>p.kind==='point'&&p.standId===sid&&(p.gk||[]).includes(kind)).forEach(p=>{if(!m.has(p.set))m.set(p.set,{set:p.set,date:p.setDate||'',pts:[]});m.get(p.set).pts.push(p);});
+  return [...m.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0]||null;
+}
+function ageNow(sid){const e=eff(sid);if(!(Number(e.age)>0))return null;return Number(e.age)+(e.ageYear?new Date().getFullYear()-Number(e.ageYear):0);}
+function gResult(sid,kind,setKey){
+  const pts=plots.filter(p=>p.kind==='point'&&p.set===setKey),q=eff(sid);
+  const okPts=pts.filter(p=>p.done&&!p.skipped),meas=okPts.flatMap(p=>gMeasFor(p.id));
+  const base={kind,n:okPts.length,tot:pts.length,skipped:pts.filter(p=>p.skipped).length,date:(pts[0]&&pts[0].setDate)||''};
+  if(kind==='plant'){
+    const pl=meas.filter(m=>m.kind==='plant');if(!pl.length)return {...base,none:true};
+    const sums={};PSP.forEach(k=>sums[k]=0);pl.forEach(m=>PSP.forEach(k=>sums[k]+=Number((m.counts||{})[k])||0));
+    const avg=avgOf(pl.map(m=>plantHa(m).tot)),main=PSP.slice().sort((a,b)=>sums[b]-sums[a])[0],req=main==='Tall'?1600:main==='Gran'?1400:1200;
+    const st=avg>=req?'ok':avg>=req-200?'warn':'bad';
+    return {...base,avg,main,req,st,text:st==='ok'?`Godkänt: ${nf(avg,0)} plantor per hektar. Kravet när ${main.toLowerCase()} dominerar är ${req}.`:st==='warn'?`Nära gränsen: ${nf(avg,0)} plantor per hektar, kravet är ${req}. Inom 200 under kravet kan godtas vid avvikande förhållanden.`:`Under kravet: ${nf(avg,0)} plantor per hektar, kravet är ${req}. Komplettera med plantering.`};
+  }
+  const rl=meas.filter(m=>m.kind==='relaskop');if(!rl.length)return {...base,none:true};
+  const G={};PSP.forEach(k=>G[k]=avgOf(rl.map(m=>relG(m).g[k])));const Gt=PSP.reduce((a,k)=>a+G[k],0);
+  const main=PSP.slice().sort((a,b)=>G[b]-G[a])[0],sp=main==='Björk'?'Vårtbjörk':main;
+  if(kind==='vol'){
+    const hs=rl.map(m=>Number(m.meanH)).filter(x=>x>0),H=hs.length?avgOf(hs):(Number(q.hojd)||null);
+    if(!H)return {...base,G,Gt,st:'warn',text:`Höjden saknas. Mät höjden på ett medelgrovt träd på minst två ytor. Grundytan är ${nf(Gt,1)} m²/ha.`};
+    let v=0;const miss=[];PSP.forEach(k=>{if(!(G[k]>0))return;const r=volFromTable(k,G[k],H);if(r.v==null)miss.push(`${k}: ${r.why}`);else v+=r.v;});
+    return {...base,G,Gt,H,v,miss,st:miss.length?'warn':'ok',text:`Cirka ${nf(v,0)} m³ per hektar (grundyta ${nf(Gt,1)} m²/ha, medelhöjd ${nf(H,1)} m). Hela figuren, ${nf(q.ha,2)} ha, har cirka ${nf(v*q.ha,0)} m³.${miss.length?' Delvis utanför tabellen: '+miss.join('; ')+'.':''} Laserdata: ${nf(baseOf(sid).vol,0)} m³/ha.`};
+  }
+  if(kind==='gall'){
+    const tops=rl.map(m=>Number(m.topH)).filter(x=>x>0);
+    if(!tops.length)return {...base,G,Gt,st:'warn',text:'Övre höjd saknas. Mät höjden på det högsta trädet inom 5,64 m på varje yta.'};
+    const H=avgOf(tops),sc=rl.filter(m=>m.stems100!==''&&m.stems100!=null&&Number(m.stems100)>=0).map(m=>Number(m.stems100)),N=sc.length?avgOf(sc)*100:null;
+    const site=siteOf(q.skogstyp);
+    if(!site)return {...base,G,Gt,H,N,needSite:true,st:'warn',text:'Skogstypen saknas. Bestäm skogstypen, så väljer appen rätt rad i Tapios mallar.'};
+    const prev=actions.some(a=>a.standId===sid&&a.status==='utford'&&a.type==='Gallring');
+    if(!prev){
+      const row=FIRST_THIN[sp]&&(FIRST_THIN[sp][site]||FIRST_THIN[sp].frisk);
+      if(!row)return {...base,G,Gt,H,N,st:'warn',text:`Tapios tabell för förstagallring har ingen rad för ${main.toLowerCase()}. Grundyta ${nf(Gt,1)} m²/ha, övre höjd ${nf(H,1)} m.`};
+      const [lo,hi]=row.h,[a,b]=row.n,note=FIRST_THIN[sp][site]?'':' (Tapio har ingen egen rad för den skogstypen, raden för frisk mo används)';
+      let st,text;
+      if(H<lo){st='ok';text=`Inte dags ännu. Förstagallring görs enligt Tapio när övre höjden är ${lo}–${hi} m för ${sp.toLowerCase()} på ${SITE_N[site]}${note}. Nu ${nf(H,1)} m.`;}
+      else if(H<=hi&&N!=null&&N<=b){st='ok';text=`Ingen gallring behövs nu. Övre höjden ${nf(H,1)} m ligger i Tapios intervall ${lo}–${hi} m, men stamantalet, cirka ${nf(N,0)} per hektar, ligger redan inom nivån efter gallring (${a}–${b}). Mät igen om några år.`;}
+      else if(H<=hi){st='warn';text=`Dags för förstagallring: övre höjd ${nf(H,1)} m, och Tapio anger ${lo}–${hi} m för ${sp.toLowerCase()} på ${SITE_N[site]}${note}. Lämna ${a}–${b} stammar per hektar.`+(N?` Nu cirka ${nf(N,0)} stammar per hektar, alltså tas cirka ${nf(Math.max(0,100*(1-((a+b)/2)/N)),0)} % av stammarna ut.`:' Räkna gärna stammarna, så räknar appen ut hur många som ska bort.');}
+      else{st='bad';text=`Förstagallringen är sen: övre höjd ${nf(H,1)} m, och Tapio anger ${lo}–${hi} m${note}. Gallra snarast, men lämna minst ${a}–${b} stammar per hektar.`;}
+      return {...base,G,Gt,H,N,site,sp,first:true,st,text:text+` Kontrollera också att den levande kronan blir minst ${CROWN[sp]||40} % av trädets höjd efter gallringen.`,dags:st!=='ok'};
+    }
+    const e=edits[sid]||{};
+    if(!(Number(e.tstp)>0&&Number(e.ttgt)>0))return {...base,G,Gt,H,N,site,sp,needMall:true,st:'warn',text:`Figuren har gallrats tidigare, så den bedöms mot Tapios gallringsmall för senare gallringar. Uppmätt grundyta ${nf(Gt,1)} m²/ha och övre höjd ${nf(H,1)} m. Läs av mallens två värden vid ${nf(H,0)} m och fyll i dem nedan.`};
+    const stp=Number(e.tstp),tgt=Number(e.ttgt);
+    if(Gt>=stp)return {...base,G,Gt,H,N,site,sp,st:'warn',dags:true,text:`Dags att gallra: grundytan ${nf(Gt,1)} m²/ha är över stämplingsgränsen ${nf(stp,1)} vid övre höjd ${nf(H,1)} m. Gallra ner till cirka ${nf(tgt,1)} m²/ha (Tapio godtar ±2 m²/ha). Det är ett uttag på cirka ${nf(Gt-tgt,1)} m²/ha eller ${nf(100*(Gt-tgt)/Gt,0)} % av grundytan.`};
+    return {...base,G,Gt,H,N,site,sp,st:'ok',text:`Inte dags att gallra: grundytan ${nf(Gt,1)} m²/ha är under stämplingsgränsen ${nf(stp,1)} vid övre höjd ${nf(H,1)} m.`};
+  }
+  if(kind==='slut'){
+    const ds=rl.flatMap(m=>(m.dbhs||[]).map(Number).filter(x=>x>0)),D=ds.length?avgOf(ds):null,A=ageNow(sid);
+    if(!q.skogstyp)return {...base,D,A,needSite:true,st:'warn',text:'Skogstypen saknas. Bestäm skogstypen, så väljer appen rätt gräns i förordningen.'};
+    const th=maturityFor(sp,q.skogstyp);
+    if(!th)return {...base,D,A,st:'warn',text:`Förordningen anger ingen gräns för ${main.toLowerCase()} på ${q.skogstyp.toLowerCase()}. Fråga Skogsvårdsföreningen.`};
+    const okD=D!=null&&D>=th.dbh,okA=A!=null&&A>=th.age,mogen=okD||okA;
+    const parts=[D!=null?`medeldiameter ${nf(D,1)} cm (gräns ${th.dbh} cm, ${ds.length} träd mätta)`:'diameter inte mätt',A!=null?`ålder ${A} år (gräns ${th.age} år${eff(sid).ageSrc?', '+String(eff(sid).ageSrc).toLowerCase():''})`:'ålder okänd'];
+    return {...base,D,A,th,mogen,st:mogen?'ok':'bad',text:`${mogen?'Förnyelsemogen':'Inte förnyelsemogen ännu'} enligt skogsvårdsförordningen för ${sp.toLowerCase()} på ${q.skogstyp.toLowerCase()}: ${parts.join(', ')}.`};
+  }
+  return {...base,none:true};
+}
+function gStatus(sid,kind){
+  const s=latestSet(sid,kind);if(!s)return {cls:'',txt:'Inte mätt ännu'};
+  const r=gResult(sid,kind,s.set);if(r.none)return {cls:'',txt:`Ytor utlagda ${fmtDay(s.date)}, inga mätningar ännu`};
+  const short=kind==='plant'?`${nf(r.avg,0)} plantor/ha`:kind==='vol'?(r.v!=null?`${nf(r.v,0)} m³/ha`:'höjd saknas'):kind==='gall'?(r.dags?'dags att gallra':r.st==='ok'?'inte dags':'underlag saknas'):(r.mogen?'förnyelsemogen':r.st==='bad'?'inte mogen':'underlag saknas');
+  return {cls:r.st||'',txt:`Mätt ${fmtDay(r.date)}: ${short} (${r.n} av ${r.tot} ytor)`};
+}
+function checksHTML(id){
+  return `<h3>Kontrollera figuren</h3><div class="small muted">Välj vad du vill veta. Guiden visar steg för steg vad du ska mäta, och resultatet bygger bara på dina mätningar.</div><div class="chkgrid">`+
+    Object.entries(GKINDS).map(([k,G])=>{const s=gStatus(id,k);return `<button class="chk ${s.cls}" data-do="guidestart" data-g="${k}" type="button"><b>${esc(G.q)}</b><span>${esc(G.sub)}</span><em>${esc(s.txt)}</em></button>`;}).join('')+'</div>';
+}
+function gFormHTML(sid,p){
+  const k=guide.kinds,d=guide.draft,v=n=>esc(d[n]??''),rel=k.some(x=>x!=='plant');
+  let h=`<form id="gform" onsubmit="return false" class="gbox"><b>Yta ${p.nr} av ${p.of}</b>`;
+  if(k.includes('plant')){
+    h+=`<div class="gstep">Plantor ${ib('utlagda ytor')}</div><label>Radie<select name="g_r">${[['3.9894','3,99 m (50 m²)'],['2.8209','2,82 m (25 m²)'],['5.6419','5,64 m (100 m²)']].map(([x,l])=>`<option value="${x}" ${String(d.g_r||'3.9894')===x?'selected':''}>${l}</option>`).join('')}</select></label>
+      <div class="two">${PSP.map(s=>`<label>${s}<input name="g_c_${s}" type="number" min="0" inputmode="numeric" value="${v('g_c_'+s)}"></label>`).join('')}</div>
+      <div class="two"><label>Medelhöjd, cm (valfritt)<input name="g_ph" type="number" min="0" inputmode="numeric" value="${v('g_ph')}"></label><label>Sly<select name="g_sly">${['Ingen','Lite','Mycket'].map(x=>`<option ${d.g_sly===x?'selected':''}>${x}</option>`).join('')}</select></label></div>`;
+  }
+  if(rel){
+    h+=`<div class="gstep">Relaskop ${ib('relaskop')}</div><label>Faktor<select name="g_baf">${[1,2,3,4].map(x=>`<option ${String(d.g_baf||measSet.baf||1)===String(x)?'selected':''}>${x}</option>`).join('')}</select></label>
+      <div class="two">${PSP.map(s=>`<label>${s}, antal träd<input name="g_rc_${s}" type="number" min="0" step="0.5" inputmode="decimal" value="${v('g_rc_'+s)}"></label>`).join('')}</div>`;
+    if(k.includes('vol'))h+=`<label>Höjd på ett medelgrovt träd, m (minst två ytor)<input name="g_meanH" type="number" min="0" step="0.1" inputmode="decimal" value="${v('g_meanH')}"></label><button class="lnk" data-do="gcam" data-f="g_meanH" type="button">Mät höjden med kameran</button>`;
+    if(k.includes('gall'))h+=`<label>Höjd på högsta trädet inom 5,64 m, m ${ib('övre höjd')}<input name="g_topH" type="number" min="0" step="0.1" inputmode="decimal" value="${v('g_topH')}"></label><button class="lnk" data-do="gcam" data-f="g_topH" type="button">Mät höjden med kameran</button>
+      <label>Antal stammar inom 5,64 m (valfritt) ${ib('stamantal')}<input name="g_stems" type="number" min="0" inputmode="numeric" value="${v('g_stems')}"></label>`;
+    if(k.includes('slut'))h+=`<label>Diameter i brösthöjd på varje räknat träd, cm, med komma emellan ${ib('medeldiameter')}<input name="g_dbhs" inputmode="decimal" placeholder="till exempel 28, 31, 26" value="${v('g_dbhs')}"></label>`;
+  }
+  return h+`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" data-do="gsave" data-pid="${esc(p.id)}" type="button">Spara yta ${p.nr}</button><button class="btn sec" data-do="gcancel" type="button">Avbryt</button></div></form>`;
+}
+function gPtSummary(p){
+  const ms=gMeasFor(p.id);if(!ms.length)return '';
+  return ms.map(m=>m.kind==='plant'?`${nf(plantHa(m).tot,0)} plantor/ha`:`grundyta ${nf(relG(m).tot,1)} m²/ha${m.topH?`, högsta träd ${nf(m.topH,1)} m`:''}${m.meanH?`, medelträd ${nf(m.meanH,1)} m`:''}${(m.dbhs||[]).length?`, ${m.dbhs.length} diametrar`:''}${m.stems100!==''&&m.stems100!=null?`, ${nf(m.stems100*100,0)} st/ha`:''}`).join(' · ');
+}
+function guideHTML(sid){
+  const g=guide,q=eff(sid),title=g.kinds.map(k=>GKINDS[k].q).join(' · ');
+  let h=`<div class="gbox" style="background:#eef6ee"><div class="small muted">Steg ${g.step} av 4</div><b style="font-size:16px">${esc(title)}</b><div><button class="lnk" data-do="gclose" type="button">Avsluta guiden</button></div></div>`;
+  if(g.step===1){
+    const need=[...new Set(g.kinds.flatMap(k=>GKINDS[k].need))];
+    h+=`<div class="gstep">1. Vad vill du veta?</div>`+Object.entries(GKINDS).map(([k,G])=>`<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" data-gk="${k}" ${g.kinds.includes(k)?'checked':''}><span><b>${esc(G.q)}</b><br><span class="small muted">${esc(G.sub)}</span></span></label>`).join('')+
+      `<div class="small muted">Väljer du flera mäter du allt på samma ytor.</div>
+      <div class="gstep">Det här behöver du</div><ul class="small" style="margin:4px 0 8px 18px;padding:0">${need.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+      <div class="gstep">Så går det till</div><div class="small">${g.kinds.map(k=>esc(GKINDS[k].how)).join('<br>')}</div>`;
+    if((g.kinds.includes('gall')||g.kinds.includes('slut'))&&!q.skogstyp)h+=`<div class="act-item stalebox"><b>Skogstypen saknas</b> ${ib('skogstyp')}<div class="small">Gallring och slutavverkning bedöms olika beroende på skogstyp.</div><div class="links"><button class="lnk" data-do="gsiteguide" type="button">Bestäm skogstyp</button></div></div>`;
+    else if(q.skogstyp&&(g.kinds.includes('gall')||g.kinds.includes('slut')))h+=`<div class="small">Skogstyp: <b>${esc(q.skogstyp)}</b> <button class="lnk" data-do="gsiteguide" type="button">Ändra</button></div>`;
+    if(g.kinds.includes('slut')){const e=eff(sid);h+=`<div class="gstep">Ålder</div><div class="two"><label>Ålder i år<input id="g_age" type="number" min="0" inputmode="numeric" value="${esc(ageNow(sid)??'')}"></label><label>Uppgiften kommer från<select id="g_agesrc">${['Årsringar på stubbe','Planteringsår','Skogsbruksplanen','Laserdata','Uppskattning'].map(x=>`<option ${e.ageSrc===x?'selected':''}>${x}</option>`).join('')}</select></label></div>`;}
+    h+=`<p><button class="btn" data-do="gnext" type="button">Nästa: kontrollera gränserna</button></p>`;
+  }else if(g.step===2){
+    h+=`<div class="gstep">2. Stämmer figurens gränser?</div><div class="small">Titta på kartan, gärna med flygbild och på plats. Stämmer figurens gränser med hur skogen ser ut?</div>
+      <p><button class="btn" data-do="gnext" type="button">Ja, gränserna stämmer</button></p>
+      <div class="act-item"><b>En del av figuren ser annorlunda ut</b> ${ib('delbestånd')}<div class="small">Till exempel en bergknall, ett kärr, en stormfälld del eller en del som avverkats vid ett annat tillfälle. Rita den delen som delbestånd. Då räknas den bort och provytorna hamnar inte där.</div><div class="links"><button class="lnk" data-do="gdraw" type="button">Rita delbestånd</button></div></div>
+      <div class="act-item"><b>Gränsen ligger helt fel</b><div class="small">Rita ett eget bestånd med rätt gräns och kontrollera det i stället.</div><div class="links"><button class="lnk" data-do="gdraw" type="button">Rita eget bestånd</button></div></div>
+      <p><button class="lnk" data-do="gback" type="button">← Tillbaka</button></p>`;
+  }else if(g.step===3){
+    if(!g.set){
+      const def=Math.max(3,Math.min(10,Math.round(q.ha*5)));
+      h+=`<div class="gstep">3. Lägg ut ytor ${ib('utlagda ytor')}</div><div class="small">Appen fördelar ytorna jämnt över figuren. Fem till tio ytor ger ett bra medelvärde, minst tre i små figurer.</div>
+        <div class="two"><label>Antal ytor<input id="g_n" type="number" min="1" max="30" value="${def}"></label><button class="btn" data-do="glay" style="align-self:end" type="button">Lägg ut ytorna</button></div>
+        <p><button class="lnk" data-do="gback" type="button">← Tillbaka</button></p>`;
+    }else{
+      const pts=plots.filter(p=>p.kind==='point'&&p.set===g.set).sort((a,b)=>a.nr-b.nr),done=pts.filter(p=>p.done&&!p.skipped).length,sk=pts.filter(p=>p.skipped).length;
+      h+=`<div class="gstep">3. Mät ytorna</div><div class="small">${done} av ${pts.length} ytor mätta${sk?`, ${sk} överhoppade`:''}. Gå till ytorna med <b>Navigera</b>. Hemifrån kan du dra en yta på kartan om flygbilden visar att den ligger på en väg eller i vatten.</div>`;
+      const mp=pts.find(p=>p.id===g.mpid);
+      if(mp)h+=gFormHTML(sid,mp);
+      h+=pts.map(p=>{const d=gpsLast?mDist(gpsLast[0],gpsLast[1],p.lat,p.lon):null;
+        return `<div class="act-item" style="${p.done?'background:#f6f8f5':''}"><b>Yta ${p.nr}</b> ${p.skipped?'<span class="chip">Överhoppad</span>':p.done?'<span class="chip utford">Mätt</span>':''}${p.moved||p.movedMap?' <span class="small muted">· flyttad</span>':''}<span class="small muted ptdist" data-pid="${esc(p.id)}">${d!=null?` · ${nf(d,0)} m ${bearingDir(gpsLast[0],gpsLast[1],p.lat,p.lon)}`:''}</span>
+          ${p.done&&!p.skipped?`<div class="small">${esc(gPtSummary(p))}</div>`:''}
+          <div class="links">${p.skipped?`<button class="lnk" data-do="gunskip" data-pid="${esc(p.id)}">Ångra överhoppning</button>`:`<button class="lnk" data-do="navpt" data-pid="${esc(p.id)}">Navigera</button><button class="lnk" data-do="gmeas" data-pid="${esc(p.id)}">${p.done?'Ändra':'Mät'}</button>${p.done?'':`<button class="lnk" data-do="gmove" data-pid="${esc(p.id)}">Flytta 15 m</button><button class="lnk" data-do="gskip" data-pid="${esc(p.id)}">Hoppa över</button>`}`}</div></div>`;}).join('');
+      h+=`<p><button class="btn" data-do="gresult" type="button" ${done?'':'disabled'}>Visa resultat</button> <button class="lnk" data-do="gback" type="button">← Tillbaka</button></p>`;
+    }
+  }else{
+    h+=`<div class="gstep">4. Resultat</div>`;
+    g.kinds.forEach(k=>{const r=gResult(sid,k,g.set);
+      if(r.none){h+=`<div class="act-item"><b>${esc(GKINDS[k].q)}</b><div class="small">Inga mätningar för den här frågan ännu.</div></div>`;return;}
+      const col=r.st==='ok'?'#43a047':r.st==='bad'?'#c62828':'#f9a825';
+      h+=`<div class="act-item" style="border-left:5px solid ${col}"><b>${esc(GKINDS[k].q)}</b><div style="margin:4px 0">${esc(r.text)}</div><div class="small"><span class="basis m">Mätt</span> ${esc(fmtDay(r.date))}, ${r.n} av ${r.tot} ytor${r.skipped?`, ${r.skipped} överhoppade`:''}.</div>`;
+      if(r.n<3)h+=`<div class="small" style="color:#9c2018">Färre än tre mätta ytor ger ett osäkert resultat.</div>`;
+      h+=`<div class="links">`;
+      if(k==='plant'){
+        const rem=computeReminders().find(x=>x.standId===sid&&/^chk3:|^nat7:/.test(x.key));
+        if(r.st==='ok'&&rem)h+=`<button class="lnk" data-do="gremdone" data-key="${esc(rem.key)}">Markera "${esc(rem.title)}" som klar</button>`;
+        if(r.st!=='ok')h+=`<button class="lnk" data-do="gaddact" data-t="Plantering" data-sub="${esc(r.main)}" data-y="${new Date().getFullYear()+1}" data-basis="${esc(`Plantkontroll ${r.date}: ${nf(r.avg,0)} plantor/ha, krav ${r.req}`)}">Lägg in planerad komplettering nästa år</button>`;
+        h+=`<button class="lnk" data-do="gplantupd" data-v="${Math.round(r.avg)}">Spara ${nf(r.avg,0)} plantor/ha på beståndet</button>`;
+      }
+      if(k==='vol'&&r.v>0)h+=`<button class="lnk" data-do="gsavevol" data-v="${Math.round(r.v*10)/10}" data-g="${Math.round(r.Gt*10)/10}">Spara volym och grundyta på beståndet</button>`;
+      if(k==='gall'){
+        if(r.needSite)h+=`<button class="lnk" data-do="gsiteguide">Bestäm skogstyp</button>`;
+        if(r.dags)h+=`<button class="lnk" data-do="gaddact" data-t="Gallring" data-sub="${r.first?'Förstagallring':'Andra gallring'}" data-y="${new Date().getFullYear()}" data-basis="${esc(`Gallringskontroll ${r.date}: övre höjd ${nf(r.H,1)} m, grundyta ${nf(r.Gt,1)} m²/ha`)}">Lägg in planerad gallring i år</button>`;
+      }
+      if(k==='slut'){
+        if(r.needSite)h+=`<button class="lnk" data-do="gsiteguide">Bestäm skogstyp</button>`;
+        if(r.D!=null)h+=`<button class="lnk" data-do="gdbh" data-v="${Math.round(r.D*10)/10}">Spara medeldiametern ${nf(r.D,1)} cm på beståndet</button>`;
+        if(r.mogen)h+=`<button class="lnk" data-do="gaddact" data-t="Slutavverkning" data-sub="" data-y="${new Date().getFullYear()+1}" data-basis="${esc(`Kontroll ${r.date}: ${r.D!=null?'medeldiameter '+nf(r.D,1)+' cm':''}${r.D!=null&&r.A!=null?', ':''}${r.A!=null?'ålder '+r.A+' år':''}`)}">Lägg in planerad slutavverkning</button>`;
+      }
+      h+=`</div>`;
+      if(k==='gall'&&r.needMall){const e=edits[sid]||{};h+=`<div class="gbox"><div class="small">Öppna <a href="https://metsanhoidonsuositukset.fi/fi/harvennusmallihaku" target="_blank" rel="noopener">Tapios gallringsmallsökning</a>. Välj södra Finland, ${esc((r.sp||'').toLowerCase())}, ${esc(SITE_N[r.site]||'')} och standardmallen. Läs av vid övre höjd ${nf(r.H,0)} m. ${ib('stämplingsgräns')}</div><div class="two"><label>Stämplingsgräns, m²/ha<input id="g_stp" type="number" step="0.5" min="0" value="${esc(e.tstp??'')}"></label><label>Målsatt bestånd, m²/ha ${ib('målsatt bestånd')}<input id="g_tgt" type="number" step="0.5" min="0" value="${esc(e.ttgt??'')}"></label></div><button class="btn sec" data-do="gsavemall" type="button">Spara och bedöm</button></div>`;}
+      if(k==='slut'&&r.mogen)h+=slutChecklistHTML(sid);
+      h+=`</div>`;
+    });
+    h+=`<p><button class="btn" data-do="gclose" type="button">Klar</button> <button class="lnk" data-do="gback" type="button">← Tillbaka till ytorna</button></p>`;
+  }
+  return h;
+}
+function slutChecklistHTML(sid){
+  const q=eff(sid),items=[];
+  if(q.ha>0.5)items.push(`Figuren är ${nf(q.ha,2)} ha. Förnyelseavverkning över 0,5 ha kräver en godkänd förnyelseplan, och beslutet ska ha kommit innan du börjar. Lägg in den planerade avverkningen och använd Förbered underlag.`);
+  hansynFor(sid).forEach(o=>items.push(`Hänsyn: ${(HTYPES[o.htype]||HTYPES.annat).n.toLowerCase()}, ${o.text||''}.`));
+  if(hasOrn(sid))items.push('Örn i figuren: undvik störning 1.2–15.7.');
+  (lrFornInStand().get(sid)||[]).forEach(t=>items.push(`Fornminne enligt LR: ${t}. Det får inte skadas.`));
+  items.push('Efter avverkningen ska du plantera inom tre år, eller få en godtagbar naturlig föryngring inom sju år.');
+  return `<div class="gbox"><b>Innan du slutavverkar</b><ul class="small" style="margin:4px 0 0 18px;padding:0">${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+}
+function gSaveForm(pid){
+  const f=$('#gform'),p=plots.find(x=>x.id===pid);if(!f||!p)return;
+  const val=n=>f.elements[n]?f.elements[n].value:'',num=n=>{const x=val(n);return x===''?null:Number(String(x).replace(',','.'));};
+  const k=guide.kinds,now=new Date().toISOString(),date=todayStr();
+  plots=plots.filter(m=>!(m.pointId===pid&&(m.kind==='plant'||m.kind==='relaskop')));
+  if(k.includes('plant')){const counts={};PSP.forEach(s=>counts[s]=num('g_c_'+s)||0);plots.push({id:uid(),standId:p.standId,kind:'plant',pointId:pid,created:now,date,radius:Number(val('g_r'))||3.9894,counts,height:num('g_ph'),sly:val('g_sly')||'Ingen',lat:p.lat,lon:p.lon,note:'Guidad plantkontroll'});}
+  if(k.some(x=>x!=='plant')){
+    const counts={};PSP.forEach(s=>counts[s]=num('g_rc_'+s)||0);
+    const dbhs=String(val('g_dbhs')||'').split(/[;,\s]+/).map(x=>Number(x.replace(',','.'))).filter(x=>x>0);
+    plots.push({id:uid(),standId:p.standId,kind:'relaskop',pointId:pid,created:now,date,baf:Number(val('g_baf'))||1,counts,meanH:num('g_meanH'),topH:num('g_topH'),stems100:val('g_stems')===''?null:num('g_stems'),dbhs,lat:p.lat,lon:p.lon,note:'Guidad mätning'});
+  }
+  p.done=true;guide.mpid=null;guide.draft={};saveActions();renderCard();toast(`Yta ${p.nr} sparad`);
+}
+function openSiteGuide(sid){
+  const opts=[['Lund (lundartad)','Örter, gräs och ormbunkar, ofta lövträd. Mycket bördig mark.'],['Harsyre-blåbärstyp','Harsyra och blåbär blandat, frodig mossa. Bördig mark.'],['Blåbärstyp','Mest blåbärsris och mossa. Medelbördig, den vanligaste.'],['Lingontyp','Mest lingonris. Torrare mark, typisk tallmark.'],['Ljungtyp','Ljung och en del lav. Mager och torr mark.'],['Lavtyp','Mest lavar. Mycket mager, ofta berg eller sand.']];
+  $('#quickbox').innerHTML=`<b style="font-size:17px">Bestäm skogstyp</b><div class="small muted">Titta på marken på några ställen i figuren. Vad växer mest?</div>`+opts.map(([v,t])=>`<button class="chk" data-do="gsite" data-v="${esc(v)}" type="button"><b>${esc(v)}</b><span>${esc(t)}</span></button>`).join('')+`<div class="small muted">Är du osäker, fråga Skogsvårdsföreningen.</div><button class="btn sec" data-do="qclose" type="button">Avbryt</button>`;
+  $('#quickdlg').hidden=false;
+}
+function planBasisChip(a){
+  if(a.status!=='planerad'||!['Gallring','Slutavverkning'].includes(a.type))return '';
+  if(a.basis)return '<span class="basis m">Mätt</span>';
+  const k=a.type==='Gallring'?'gall':'slut',s=latestSet(a.standId,k);
+  if(s){const r=gResult(a.standId,k,s.set);if((k==='gall'&&r.dags)||(k==='slut'&&r.mogen))return '<span class="basis m">Mätt</span>';}
+  return '<span class="basis i">Inte styrkt av mätning</span>';
+}
+function remBasis(r){return /^stale:/.test(r.key)?'<span class="basis i">Indikation</span>':'<span class="basis r">Regel</span>';}
+function showIntro(){
+  $('#quickbox').innerHTML=`<b style="font-size:17px">Välkommen till skogsbruksplanen</b>
+    <div class="small">Så här använder du appen:</div>
+    <ol class="small" style="margin:4px 0 0 18px;padding:0;line-height:1.5"><li><b>Kartan</b> visar dina figurer. Tryck på en figur för att se dess uppgifter.</li><li><b>Kontrollera figuren</b> i kortet guidar dig steg för steg: plantbestånd, virkesvolym, gallringsbehov och slutavverkning.</li><li><b>Åtgärder</b> uppe på kartan visar påminnelser och planerade åtgärder. Tryck på en rad för att gå till figuren.</li><li>Små <b>i</b>-knappar förklarar ord som grundyta och övre höjd.</li></ol>
+    <button class="btn" data-do="introok" type="button">Kom igång</button>`;
+  $('#quickdlg').hidden=false;
+}
+
+/* ---------- Egna bekräftelserutor ---------- */
+const nativeConfirm=window.confirm.bind(window);let confirmPass=null,lastClick=null,askCb=null;
+document.addEventListener('click',e=>{if(!e.target.closest('#askdlg'))lastClick={el:e.target,t:Date.now()};},true);
+function showAsk(msg,okLabel,cb,danger){
+  $('#askbox').innerHTML=`<div style="white-space:pre-line;font-size:15px;line-height:1.45">${esc(msg)}</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap"><button class="btn sec" data-do="askcancel" type="button">Avbryt</button><button class="btn ${danger?'danger':''}" data-do="askok" type="button">${esc(okLabel||'OK')}</button></div>`;
+  askCb=cb;$('#askdlg').hidden=false;
+}
+function askCancel(){$('#askdlg').hidden=true;askCb=null;}
+window.confirm=function(msg){
+  if(window.__AUTO_CONFIRM)return nativeConfirm(msg);   // endast för automatiska tester
+  if(confirmPass===msg){confirmPass=null;return true;}
+  const lc=lastClick;
+  if(!lc||Date.now()-lc.t>2500||!document.contains(lc.el))return nativeConfirm(msg);
+  const danger=/ta bort|radera/i.test(msg),okL=danger?'Ta bort':/klar|kontrollerade/i.test(msg)?'Markera':/flytta/i.test(msg)?'Flytta':/hoppa/i.test(msg)?'Hoppa över':'OK';
+  showAsk(msg,okL,()=>{confirmPass=msg;lc.el.click();},danger);
+  return false;
+};
+
+/* ---------- Telefonens bakåtknapp ---------- */
+let backGuard=false,backSkip=false;
+function topCloser(){
+  if(!$('#askdlg').hidden)return askCancel;
+  if(!$('#measure').hidden)return closeMeasure;
+  for(const id of ['quickdlg','standdlg','prepdlg'])if($('#'+id)&&!$('#'+id).hidden)return ()=>{$('#'+id).hidden=true;};
+  if(drawMode)return ()=>{if(!drawPts.length){endDraw();return;}showAsk('Avbryta ritningen? Hörnen du satt försvinner.','Avbryt ritningen',()=>endDraw(),true);};
+  if(map._popup&&map.hasLayer(map._popup))return ()=>map.closePopup();
+  if(isMobile()&&!$('#mapctl').classList.contains('closed'))return ()=>setCtlClosed(true);
+  if(isMobile()&&legendOpen)return ()=>{legendOpen=false;renderLegend();};
+  if(guide)return ()=>{if(guide.mpid)guide.mpid=null;else if(guide.step>1)guide.step--;else guide=null;renderCard();};
+  if(formState||plotForm||editMode)return ()=>{formState=null;plotForm=null;editMode=false;renderCard();};
+  if(selId!=null)return ()=>{selId=null;formState=null;editMode=false;restyle();renderCard();renderTable();};
+  return null;
+}
+function syncBack(){
+  let c=null;try{c=topCloser();}catch(e){}
+  if(c&&!backGuard){try{history.pushState({skg:1},'');backGuard=true;}catch(e){}}
+  else if(!c&&backGuard){backGuard=false;backSkip=true;try{history.back();}catch(e){backSkip=false;}}
+}
+window.addEventListener('popstate',()=>{if(backSkip){backSkip=false;return;}backGuard=false;let c=null;try{c=topCloser();}catch(e){}if(c){c();setTimeout(syncBack,60);}});
+setInterval(syncBack,500);
 
 /* ---------- Delad plan (Firebase): inloggning och synk mellan flera användare ---------- */
 const FIREBASE_VER='12.17.1';
@@ -3132,7 +3494,7 @@ function applyRemote(kind){
 function remoteRender(){
   restyle();renderActs();renderTable();updateHeader();
   const inCalc=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#volcalc');
-  if(!(formState||editMode||moveAid||suggest||plotForm||inCalc))renderCard();
+  if(!(formState||editMode||moveAid||suggest||plotForm||inCalc||(guide&&guide.mpid)))renderCard();
   const ae=document.activeElement;
   if(!(ae&&ae.closest&&ae.closest('#pane-data')))renderData();
 }
@@ -3173,6 +3535,8 @@ function cloudSectionHTML(){
 }
 $('#cloudchip').onclick=()=>showTab('data');
 $('#actbtn').onclick=openActions;
+$('#ctlclose').onclick=()=>setCtlClosed(true);
+map.on('zoomend',()=>{try{renderHansyn();}catch(e){}});
 $('#quickbtn').onclick=()=>{closeOverlays(false);openQuick();};
 $('#mclose').onclick=closeMeasure;
 window.addEventListener('resize',()=>{if(meas)positionLines();});
@@ -3195,6 +3559,7 @@ setSize(2);
 renderLooseMarkers();renderPtMarkers();
 $('#hzctl').innerHTML=`<div class="row"><input type="checkbox" id="hz_badge" ${prefs.hz.badge?'checked':''}><label for="hz_badge">Markera figurer med hänsyn (!)</label></div>`+Object.entries(HTYPES).map(([k,T])=>`<div class="row"><input type="checkbox" id="hz_${k}" ${prefs.hz[k]?'checked':''}><label for="hz_${k}"><span class="hzpt inline" style="background:${T.c}">${T.sym}</span> ${esc(T.n)}</label></div>`).join('');
 try{renderHansyn();}catch(e){}
+try{if(!localStorage.getItem('skogsplan:intro1')&&!DEMO_BANNER)setTimeout(()=>{if($('#loginview').hidden)showIntro();},1200);}catch(e){}
 $('#demobar').hidden=!DEMO_BANNER;
 cloudBoot();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){navigator.serviceWorker.register('sw.js').catch(()=>{});}
