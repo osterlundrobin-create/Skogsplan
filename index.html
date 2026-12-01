@@ -186,6 +186,20 @@ aside.mini .pane,aside.mini .tabs{display:none}
 .gbtn.sec{background:#fff;color:#1565c0;border:1.5px solid #1565c0}
 .gbtn[disabled]{opacity:.45;cursor:default}
 @media (min-width:861px){#guideview{left:auto;width:min(520px,45vw);box-shadow:-4px 0 18px rgba(0,0,0,.18)}}
+.ovgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:6px 0 10px}
+.ovcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.ovc1{font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.03em}.ovc2{font-size:20px;font-weight:700;margin-top:2px}.ovc3{font-size:12px;color:var(--mut);margin-top:3px}
+.ovbar{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:8px;align-items:center;font-size:13px;margin:4px 0}
+.ovt{display:flex;height:12px;background:#eef2ec;border-radius:6px;overflow:hidden}.ovt i{display:block;height:100%}
+.ovv{white-space:nowrap;color:var(--mut);font-size:12px}.ovk{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin:0 3px 0 8px}
+#ovview{position:fixed;inset:0;z-index:3150;background:#f6f8f5;display:flex;flex-direction:column}
+#ovview[hidden]{display:none}
+#ovhead{background:var(--g);color:#fff;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top,0px));display:flex;gap:8px;align-items:center}
+#ovhead b{flex:1;font-size:16px}
+#ovhead button{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.55);border-radius:99px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}
+#ovbody{flex:1;overflow:auto;padding:14px 16px 48px;max-width:860px;width:100%;margin:0 auto;box-sizing:border-box}
+#printarea{display:none}
+@media print{body>*:not(#printarea){display:none !important}#printarea{display:block;padding:10mm;font-size:11px}#printarea table{width:100%;border-collapse:collapse}#printarea td,#printarea th{border-bottom:1px solid #ccc;padding:2px 4px;text-align:left}#printarea .n{text-align:right}#printarea .ovgrid{grid-template-columns:repeat(3,1fr)}#printarea h3{margin:10px 0 4px}}
 .ntpt span{display:block;width:18px;height:18px;border-radius:50%;color:#fff;border:2px solid #fff;font:700 11px/18px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 @media (max-width:860px){
  main{grid-template-columns:1fr;grid-template-rows:56% 44%}
@@ -280,6 +294,8 @@ aside.mini .pane,aside.mini .tabs{display:none}
   <div id="mpanel"></div>
 </div>
 <div id="quickdlg" class="modal" hidden><div class="box" id="quickbox"></div></div>
+<div id="ovview" hidden><div id="ovhead"><b>Översikt</b><button type="button" data-do="printplan">Skriv ut planen</button><button type="button" data-do="ovclose">Stäng</button></div><div id="ovbody"></div></div>
+<div id="printarea"></div>
 <div id="guideview" hidden><div id="guidehead"></div><div id="guidebody"></div></div>
 <div id="askdlg" class="modal" hidden><div class="box" id="askbox"></div></div>
 <div id="prepdlg" class="modal" hidden><div class="box" id="prepbox" style="max-width:580px"></div></div>
@@ -307,7 +323,7 @@ const LS_KEY = 'skogsplan:' + PROP + ':v1';
 const ACTION_TYPES = ['Plantering','Markberedning','Slyröjning','Iståndsättningsröjning','Gallring','Avlägsnande av överståndare','Slutavverkning','Dikning','Annat'];
 function drainInfo(id){const ys=actions.filter(a=>a.standId===id&&a.status==='utford'&&(a.type==='Dikning'||(a.type==='Annat'&&/dik/i.test((a.sub||'')+' '+(a.note||''))))).map(a=>a.date?+String(a.date).slice(0,4):+a.year).filter(Boolean);return ys.length?Math.max(...ys):null;}
 const VOL_TYPES = ['Gallring','Avlägsnande av överståndare','Slutavverkning','Annat'];
-const APP_VERSION='2026-11-30 (omgång 11)';
+const APP_VERSION='2026-12-01 (omgång 12)';
 const DEMO_BANNER=false;   // true i demofilen som delas med andra
 const AVVERKARE=['Ålands Skogsindustrier Ab','SkogAx Åland Ab','Privat','Okänd'];
 const MAIN_TREES=['Tall','Gran','Björk'];
@@ -856,6 +872,8 @@ $('#gpsinfo').onclick=()=>{const id=$('#gpsinfo').dataset.sid;if(id)select(+id,{
 
 const layers = new Map();
 function styleFor(f){
+  let ed=null;try{ed=drawCtx;}catch(e){}
+  if(ed&&ed.mode==='edit'&&ed.id===f.properties.id)return {opacity:0,fillOpacity:0,weight:0};   // under ändring visas bara den nya formen
   const p=eff(f.properties.id),sel=p.id===selId;
   return {color:sel?'#111':'#fff',weight:sel?3.5:1,opacity:1,fillColor:THEMES[theme].color(p),fillOpacity:fillOp,dashArray:p.custom?'6 4':null};
 }
@@ -864,8 +882,10 @@ const gj = L.geoJSON(null,{
   onEachFeature:(f,l)=>{
     layers.set(f.properties.id,l);
     l.on('click',()=>{if(!drawMode&&!coordMode&&!hzPlace)select(f.properties.id,{});});
-    l.on('mouseover',()=>{if(f.properties.id!==selId)l.setStyle({weight:2.5,color:'#222'});});
-    l.on('mouseout',()=>l.setStyle(styleFor(f)));
+    if(!window.matchMedia||window.matchMedia('(hover: hover)').matches){   // bara med mus, inte på pekskärm
+      l.on('mouseover',()=>{if(f.properties.id!==selId)l.setStyle({weight:2.5,color:'#222'});});
+      l.on('mouseout',()=>l.setStyle(styleFor(f)));
+    }
   }
 }).addTo(map);
 
@@ -926,14 +946,14 @@ let bounds = null;
 function fit(){if(bounds&&bounds.isValid())map.fitBounds(bounds.pad(0.05));}
 const t0=Date.now();
 if(window.ResizeObserver)new ResizeObserver(()=>{map.invalidateSize();if(Date.now()-t0<4000)fit();}).observe($('#map'));
-function restyle(){gj.eachLayer(l=>l.setStyle(styleFor(l.feature)));const s=layers.get(selId);if(s)s.bringToFront();renderLegend();try{renderPtMarkers();renderNotes();}catch(e){}}
+function restyle(){gj.eachLayer(l=>l.setStyle(styleFor(l.feature)));const s=layers.get(selId);if(s)s.bringToFront();customStands.forEach(c=>{if(c.id!==selId){const l=layers.get(c.id);if(l)l.bringToFront();}});renderLegend();try{renderPtMarkers();renderNotes();}catch(e){}}
 function updLabels(){map.getContainer().classList.toggle('hidelabels',!($('#lblchk').checked&&map.getZoom()>=15));}
 map.on('zoomend',updLabels);updLabels();
 
 function renderLegend(){
   const th=THEMES[theme],el=$('#legend');
   el.classList.toggle('closed',!legendOpen);
-  el.innerHTML=`<button class="lgh" type="button">${esc(th.title)} ${legendOpen?'▾':'▸'}</button>`+(legendOpen?th.legend().map(([n,c])=>`<div><i style="background:${c}"></i>${esc(n)}</div>`).join('')+(plots.some(p=>p.kind==='hansyn')?Object.entries(HTYPES).filter(([k])=>prefs.hz[k]&&plots.some(p=>p.kind==='hansyn'&&p.htype===k)).map(([k,T])=>`<div><i style="background:${T.c}"></i>${esc(T.n)}</div>`).join('')+(prefs.hz.badge?'<div><i style="background:#7b1fa2;border-radius:50%"></i>Figur med hänsyn (!)</div>':''):'')+(prefs.notes&&plots.some(p=>p.kind==='note')?'<div><i style="background:#1565c0;border-radius:50%"></i>Anteckning</div>':'')+(plots.some(p=>p.kind==='point')?'<div><i style="background:#fb8c00;border-radius:50%"></i>Utlagd provyta</div><div><i style="background:#43a047;border-radius:50%"></i>Utlagd provyta, klar</div>':''):'');
+  el.innerHTML=`<button class="lgh" type="button">${esc(th.title)} ${legendOpen?'▾':'▸'}</button>`+(legendOpen?th.legend().map(([n,c])=>`<div><i style="background:${c}"></i>${esc(n)}</div>`).join('')+(plots.some(p=>p.kind==='hansyn')?(()=>{const un=plots.filter(p=>p.kind==='hansyn'&&!(p.whole||p.geom)).length;return un?`<div><button class="lnk" data-do="hzunplaced" type="button">${un} hänsynsobjekt saknar läge</button></div>`:'';})()+Object.entries(HTYPES).filter(([k])=>prefs.hz[k]&&plots.some(p=>p.kind==='hansyn'&&p.htype===k&&(p.whole||p.geom))).map(([k,T])=>`<div><i style="background:${T.c}"></i>${esc(T.n)}</div>`).join('')+(prefs.hz.badge?'<div><i style="background:#7b1fa2;border-radius:50%"></i>Figur med hänsyn (!)</div>':'')+(prefs.kzsug&&KZ.sugs.length?'<div><i style="background:#e65100"></i>Kantzon, förslag</div>':''):'')+(prefs.notes&&plots.some(p=>p.kind==='note')?'<div><i style="background:#1565c0;border-radius:50%"></i>Anteckning</div>':'')+(plots.some(p=>p.kind==='point')?'<div><i style="background:#fb8c00;border-radius:50%"></i>Utlagd provyta</div><div><i style="background:#43a047;border-radius:50%"></i>Utlagd provyta, klar</div>':''):'');
 }
 
 /* ---------- controls ---------- */
@@ -1041,7 +1061,8 @@ function renderCard(){
       <p class="muted">Klicka på ett bestånd på kartan för att se uppgifter och lägga in åtgärder.</p>
       <table><tr><th>Huvudgrupp</th><th class="n">Delar</th><th class="n">ha</th><th class="n">m³</th></tr>${rows}
       <tr><td><b>Totalt</b></td><td class="n"><b>${N}</b></td><td class="n"><b>${nf(H,1)}</b></td><td class="n"><b>${nf(V)}</b></td></tr></table>
-      <p class="small muted">Volymen är beräknad som m³/ha × beståndets areal. Värdena i underlaget är per hektar, inte summor för figurerna.</p>`;
+      <p class="small muted">Volymen är beräknad som m³/ha × beståndets areal. Värdena i underlaget är per hektar, inte summor för figurerna.</p>
+      <p><button class="btn" data-do="overview" type="button">Översikt och utskrift av planen</button></p>`;
     return;
   }
   const base=baseOf(selId),p=eff(selId);
@@ -1069,6 +1090,7 @@ function renderCard(){
       <tr><td>Volym, m³</td><td class="n">${nf(p.vol,1)}</td><td class="n">${nf(volTot(p))}</td></tr>
       <tr><td>Timmer, m³</td><td class="n">${nf(p.timmer,1)}</td><td class="n">${nf(volTot(p,'timmer'))}</td></tr>
       <tr><td>Massaved, m³</td><td class="n">${nf(p.massa,1)}</td><td class="n">${nf(volTot(p,'massa'))}</td></tr></table>
+    ${lrBlockHTML(p)}
     <h3>Beståndsuppgifter</h3>
     <table class="kv">
       <tr><td>Utvecklingsklass</td><td>${esc(p.utv||'Ej angivet')}</td></tr>
@@ -1181,6 +1203,7 @@ function standAgeInfo(id){
   if(e.age!=null){const ref=e.ageYear||y;return {age:e.age+(y-ref),source:'angiven av dig'};}
   const pl=actsFor(id).filter(a=>a.type==='Plantering'&&a.status==='utford').sort((a,b)=>b.year-a.year)[0];
   if(pl)return {age:y-pl.year,source:'räknad från plantering '+pl.year};
+  const q=eff(id);if(q.lrAge>0){const sy=+(String(q.scan||'2022').slice(0,4))||2022;return {age:Math.round(q.lrAge+(y-sy)),source:'enligt LR '+sy};}
   return null;
 }
 function dominantPlanted(a){
@@ -1190,7 +1213,7 @@ function dominantPlanted(a){
 function maturityInfo(id){
   const p=eff(id),e=edits[id]||{},y=new Date().getFullYear();
   const tsl=p.tsl==='Björk'?'Vårtbjörk':p.tsl;
-  const st=e.skogstyp||null,m=maturityFor(tsl,st),ai=standAgeInfo(id),dbh=e.dbh??null;
+  const st=e.skogstyp||null,m=maturityFor(tsl,st),ai=standAgeInfo(id),dbh=e.dbh??(p.lrD>0?p.lrD:null);
   let status='okänd',earliest=null;
   if(m){
     const dimOk=dbh!=null&&dbh>=m.dbh,ageOk=ai&&ai.age>=m.age;
@@ -1664,6 +1687,9 @@ function renderData(){
     <p class="small muted">${Object.keys(edits).length} bestånd har uppgifter som du ändrat sedan laserdata. De används i färgläggning, tabell, summor och exporter, och ingår i backupen.</p>
     ${Object.keys(edits).length?'<p><button class="btn danger" data-do="wipeedits">Återställ alla till laserdata</button></p>':''}
     ${importHTML()}
+    ${kzDataHTML()}
+    ${(()=>{const n=BASE_STANDS.features.filter(f=>!(edits[f.properties.id]||{}).skogstyp&&lrSkogstyp(f.properties.fert)).length;return n?`<h3>Skogstyp från LR</h3><p class="small muted">${n} figurer saknar skogstyp men har LR:s bördighetsklass, som motsvarar skogstyperna i förordningen (frisk mo blir blåbärstyp, torr mo lingontyp och så vidare).</p><p><button class="btn sec" data-do="sitesall" type="button">Använd LR:s bördighetsklass för alla ${n}</button></p>`:'';})()}
+    <h3>Översikt</h3><p><button class="btn sec" data-do="overview" type="button">Översikt och utskrift av planen</button></p>
     <h3>Om appen</h3>
     <p class="small muted">Version: ${APP_VERSION}. Ser du ett äldre versionsnummer efter en uppdatering: stäng appen helt och öppna den igen, eller ladda om sidan hårt.</p>
     <p><button class="lnk" data-do="intro" type="button">Visa introduktionen igen</button></p>`;
@@ -1712,6 +1738,22 @@ document.addEventListener('click',e=>{
   else if(d==='sugadd')addSuggestions();
   else if(d==='sugskip'){suggest=null;renderCard();}
   else if(d==='gotomap')gotoMap(sid);
+  else if(d==='overview')openOverview();
+  else if(d==='ovclose'){$('#ovview').hidden=true;}
+  else if(d==='printplan')printPlan();
+  else if(d==='newfigok'){if(window.__newFigCb)window.__newFigCb();}
+  else if(d==='usesite'){edits[selId]=Object.assign({},edits[selId]||{},{skogstyp:b.dataset.v});saveActions();afterEdit();toast('Skogstyp: '+b.dataset.v);}
+  else if(d==='sitesall'){if(!confirm('Sätta skogstyp från LR:s bördighetsklass för alla figurer som saknar skogstyp?'))return;let n=0;BASE_STANDS.features.forEach(f=>{const id=f.properties.id,s2=lrSkogstyp(f.properties.fert);if(s2&&!(edits[id]||{}).skogstyp){edits[id]=Object.assign({},edits[id]||{},{skogstyp:s2});n++;}});saveActions();afterEdit();renderData();toast(`Skogstyp satt för ${n} figurer`);}
+  else if(d==='hzunplaced'){const un=plots.filter(p=>p.kind==='hansyn'&&!(p.whole||p.geom));$('#quickbox').innerHTML=`<b style="font-size:17px">Hänsyn utan läge</b><div class="small muted">De visas inte på kartan förrän du placerat dem. Gå till figuren och välj Placera på kartan eller Rita ytan.</div>`+un.map(o=>`<div class="act-item"><b>${esc((HTYPES[o.htype]||HTYPES.annat).n)}</b> · figur ${esc(fl(eff(o.standId)))}<div class="small">${esc(o.text||'')}</div><div class="links"><button class="lnk" data-do="hzgo" data-sid="${o.standId}">Gå till figuren</button></div></div>`).join('')+`<button class="btn sec" data-do="qclose" type="button">Stäng</button>`;$('#quickdlg').hidden=false;}
+  else if(d==='hzgo'){$('#quickdlg').hidden=true;gotoMap(+b.dataset.sid);}
+  else if(d==='kztest'){
+    prefs.kzW={sjo:Number($('#kzw_sjo').value)||10,hav:Number($('#kzw_hav').value)||15};savePrefs();
+    const st=$('#kzstatus');st.textContent='Hämtar vattendata från Lantmäteriverket…';
+    (async()=>{try{const r=await fetchWater();KZ.water=r.feats;st.textContent=`Hämtade ${r.feats.length} vattenytor (${r.cols.join(', ')}). Räknar fram kantzoner…`;const sg=await computeKantzoner();prefs.kzsug=true;savePrefs();const cb=$('#kzsug');if(cb)cb.checked=true;renderKZ();renderLegend();KZ.status=`Klart: ${r.feats.length} vattenytor, ${sg.length} förslag i ${new Set(sg.map(x=>x.sid)).size} figurer. Förslagen visas på kartan under Kantzoner (förslag). Tryck på ett förslag för att godkänna det.`;st.textContent=KZ.status;}
+      catch(e){KZ.status='Det gick inte: '+(e&&e.message||e)+'. Du kan i stället rita kantzonen som en linje längs stranden under Hänsyn i figurens kort.';st.textContent=KZ.status;}})();
+  }
+  else if(d==='kzok'){const s2=KZ.sugs[+b.dataset.i];map.closePopup();if(s2)kzApprove([s2]);}
+  else if(d==='kzokfig'){const sid2=+b.dataset.sid;map.closePopup();kzApprove(KZ.sugs.filter(x=>x.sid===sid2));}
   else if(d==='askok'){const cb=askCb;$('#askdlg').hidden=true;askCb=null;if(cb)cb();}
   else if(d==='askcancel')askCancel();
   else if(d==='gloss'){$('#quickbox').innerHTML=`<b style="font-size:17px;text-transform:capitalize">${esc(b.dataset.t)}</b><div style="line-height:1.5">${esc(GLOSS[b.dataset.t]||'')}</div><button class="btn sec" data-do="qclose" type="button">Stäng</button>`;$('#quickdlg').hidden=false;}
@@ -1778,6 +1820,7 @@ document.addEventListener('click',e=>{
     const ht=$('#hz_type').value,tx=$('#hz_text').value.trim(),how=b.dataset.how;$('#quickdlg').hidden=true;
     if(how==='here'&&hzPos){if(HTYPES[ht].area){toast('Ytor ritas med Rita en yta. Välj en punkttyp här.');return;}plots.push({id:uid(),standId:hzPos.sid,kind:'hansyn',htype:ht,text:tx,src:'Egen',approx:false,whole:false,geom:{t:'pt',c:[Math.round(hzPos.lng*1e6)/1e6,Math.round(hzPos.lat*1e6)/1e6]},created:new Date().toISOString()});hzPos=null;saveActions();renderHansyn();renderCard();toast('Hänsyn lades till där du tryckte');return;}
     if(how==='gps'){const o={id:uid(),standId:selId,kind:'hansyn',htype:ht,text:tx,src:'Egen',approx:true,whole:false,geom:null,created:new Date().toISOString()};plots.push(o);saveActions();renderCard();gpsAveragePointGeneric(p=>{o.geom={t:'pt',c:[Math.round(p[0]*1e6)/1e6,Math.round(p[1]*1e6)/1e6]};o.approx=false;const s3=standAt(p[0],p[1]);if(s3!=null)o.standId=s3;saveActions();renderHansyn();renderCard();toast('Placerad på din position');});return;}
+    if(how==='kzline'){const w=Number($('#hz_w').value)||10;startDraw({mode:'kzline',standId:selId,width:w,text:tx});toast(`Tryck ut punkter längs stranden. Zonen blir ${w} m bred inom figuren.`);return;}
     if(how==='poly'){if(!HTYPES[ht].area){toast('Den typen är en punkt. Välj Placera som punkt.');return;}startDraw({mode:'hansyn',htype:ht,text:tx,standId:selId});}
     else if(how==='whole'){plots.push({id:uid(),standId:selId,kind:'hansyn',htype:ht,text:tx,src:'Egen',approx:false,whole:true,geom:null,created:new Date().toISOString()});saveActions();renderHansyn();renderCard();toast('Hänsyn lades till');}
     else{const o={id:uid(),standId:selId,kind:'hansyn',htype:ht,text:tx,src:'Egen',approx:true,whole:false,geom:null,created:new Date().toISOString()};plots.push(o);saveActions();renderHansyn();renderCard();startHzPlace(o.id);}
@@ -1911,6 +1954,7 @@ document.addEventListener('change',e=>{
   if(guide&&e.target.dataset&&e.target.dataset.gk){const k=e.target.dataset.gk;if(e.target.checked){if(k==='plant')guide.kinds=['plant'];else{guide.kinds=guide.kinds.filter(x=>x!=='plant');if(!guide.kinds.includes(k))guide.kinds.push(k);}}else guide.kinds=guide.kinds.filter(x=>x!==k);guide.kinds.sort((a,b)=>Object.keys(GKINDS).indexOf(a)-Object.keys(GKINDS).indexOf(b));renderCard();return;}
   if(guide&&e.target.form&&e.target.form.id==='gform'){guide.draft[e.target.name]=e.target.value;return;}
   if(e.target.dataset&&e.target.dataset.imp){e.target.checked?impSel.add(e.target.dataset.imp):impSel.delete(e.target.dataset.imp);return;}
+  if(e.target.id==='kzsug'){prefs.kzsug=e.target.checked;savePrefs();renderKZ();renderLegend();if(e.target.checked&&!KZ.sugs.length)toast('Inga förslag ännu. Gå till Data och tryck Hämta vattendata och föreslå kantzoner.');return;}
   if(e.target.id&&/^hz_(\w+)$/.test(e.target.id)&&e.target.closest('#hzctl')){prefs.hz[e.target.id.slice(3)]=e.target.checked;savePrefs();renderHansyn();renderLegend();return;}
   if(e.target.id&&/^mh_(method|eyeh|dist|sp)$/.test(e.target.id)&&meas){
     const id=e.target.id,v=e.target.value;
@@ -2027,7 +2071,7 @@ function standsSectionHTML(){
   const info=n?`${n} delar inlästa${STANDS_EMBEDDED?' (inbyggda i den här filen)':' från den delade planen'}.`:'Ingen beståndsdata inläst.';
   let more='';
   if(CLOUD.cfg&&CLOUD.user){
-    more=`<p><button class="btn sec" data-do="importstands">Importera beståndsdata (.geojson eller .json)…</button><input type="file" id="standsfile" accept=".geojson,.json,application/json" hidden></p>
+    more=`<p><button class="btn sec" data-do="importstands">Importera beståndsdata (.xml, .geojson eller .json)…</button><input type="file" id="standsfile" accept=".geojson,.json,.xml,application/json,text/xml,application/xml" hidden></p>
     <p class="small muted">Välj filen från landskapsregeringen eller den konverterade filen. Den laddas upp till den delade planen bakom inloggningen och syns direkt för er båda. Lägg inte filen på GitHub.</p>`;
   }else if(CLOUD.cfg){more='<p class="small muted">Logga in för att kunna importera beståndsdata.</p>';}
   return `<h3>Beståndsdata</h3><p class="small">${info}</p>${more}`;
@@ -2039,12 +2083,14 @@ function bindStandsImport(){
     const r=new FileReader();
     r.onload=async()=>{
       try{
-        const fc=convertStands(JSON.parse(r.result));
-        const had=STANDS.features.length;
-        if(had&&!confirm(`Ersätta dagens beståndsdata (${had} delar) med ${fc.features.length} delar från filen? Åtgärder och ändringar du lagt in ligger kvar.`))return;
-        toast('Laddar upp beståndsdata…');
-        await uploadStands(fc);
-        toast(`Beståndsdata uppladdad (${fc.features.length} delar)`);
+        const txt=String(r.result);
+        const go=async fc=>{
+          const had=BASE_STANDS.features.length;
+          if(had&&!confirm(`Ersätta dagens beståndsdata (${had} delar) med ${fc.features.length} delar från filen? Åtgärder, mätningar och ändringar du lagt in ligger kvar.`))return;
+          toast('Laddar upp beståndsdata…');await uploadStands(fc);toast(`Beståndsdata uppladdad (${fc.features.length} delar)`);
+        };
+        if(/^\s*</.test(txt)){const {fc,newIds}=convertForestXML(txt,BASE_STANDS.features);askFigNumbers(fc,newIds,go);}
+        else await go(convertStands(JSON.parse(txt)));
       }catch(err){toast('Kunde inte läsa filen: '+(err&&err.message||err));}
     };
     r.readAsText(file);
@@ -2168,8 +2214,8 @@ const copyPts=()=>drawPts.map(p=>p.slice());
 function drawSnap(){drawHist.push(copyPts());if(drawHist.length>200)drawHist.shift();drawRedo=[];}
 function drawShape(){
   if(drawPoly){map.removeLayer(drawPoly);drawPoly=null;}
-  if(drawPts.length>=2)drawPoly=(drawPts.length>=3?L.polygon:L.polyline)(drawPts.map(p=>[p[1],p[0]]),{pane:'gps',color:'#e91e63',weight:2,dashArray:'5 4',fillOpacity:.2,interactive:false}).addTo(map);
-  const hint=isMobile()?' · dra hörnen för att flytta':' · dra hörnen för att flytta, Ctrl+Z ångrar, Esc avbryter';
+  if(drawPts.length>=2)drawPoly=(drawPts.length>=3&&!(drawCtx&&drawCtx.mode==='kzline')?L.polygon:L.polyline)(drawPts.map(p=>[p[1],p[0]]),{pane:'gps',color:'#e91e63',weight:2,dashArray:'5 4',fillOpacity:.2,interactive:false}).addTo(map);
+  const hint=(drawCtx&&drawCtx.mode==='edit'?' · tryck Spara gränserna när du är klar':'')+(isMobile()?' · dra hörnen för att flytta':' · dra hörnen för att flytta, Ctrl+Z ångrar, Esc avbryter');
   $('#drawinfo').textContent=(drawPts.length?`${drawPts.length} hörn${drawPts.length>=3?' · ca '+nf(ringAreaHa(drawPts),2)+' ha':''}`:'Klicka eller tryck på kartan för att sätta hörn')+(drawWalk?' · går runt: hörn var 10:e meter':'')+hint;
   $('#drawdel').hidden=drawSel<0;
   $('#drawwalk').textContent=drawWalk?'Sluta gå runt':'Gå runt ytan';
@@ -2184,7 +2230,7 @@ function updateDraw(){
       m.on('dragend',()=>updateDraw());
       m.on('click',()=>{drawSel=drawSel===i?-1:i;updateDraw();});
     });
-    const n=drawPts.length,edges=n>=3?n:n-1;
+    const n=drawPts.length,edges=(n>=3&&!(drawCtx&&drawCtx.mode==='kzline'))?n:n-1;
     for(let i=0;i<edges;i++){
       const a=drawPts[i],b=drawPts[(i+1)%n],mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
       const m=L.marker([mid[1],mid[0]],{icon:mIcon,draggable:true,keyboard:false,zIndexOffset:900}).addTo(drawDots);
@@ -2203,14 +2249,15 @@ function startDraw(ctx){
   $('#map').classList.add('drawing');closeOverlays(false);
   if(isMobile())setSize(0);
   $('#drawbar').hidden=false;$('#drawbtn').textContent='Avbryt ritning';
-  $('#drawdone').textContent=drawCtx.mode==='edit'?'Spara':'Klar';
-  updateDraw();
+  $('#drawdone').textContent=drawCtx.mode==='edit'?'Spara gränserna':'Klar';
+  restyle();updateDraw();
   toast(drawCtx.mode==='edit'?'Dra hörnen till rätt plats. Dra i en liten punkt mellan två hörn för att lägga till ett hörn. Tryck på ett hörn för att kunna ta bort det.':drawCtx.mode==='hansyn'?'Rita hänsynsytan: tryck på kartan för varje hörn, och tryck Klar när du är färdig.':'Tryck på kartan för att sätta hörnen. Du kan dra dem i efterhand. Tryck Klar när du är färdig.');
 }
 function stopWalk(){drawWalk=false;drawWalkLast=null;if(drawWake){try{drawWake.release();}catch(e){}drawWake=null;}}
 function endDraw(){
   stopWalk();drawMode=false;drawPts=[];drawRedo=[];drawHist=[];drawSel=-1;drawCtx=null;
   $('#map').classList.remove('drawing');updateDraw();$('#drawbar').hidden=true;$('#drawbtn').textContent='Rita eget bestånd';$('#drawdone').textContent='Klar';
+  try{restyle();}catch(e){}
 }
 function openStandDlg(){
   const maxFig=Math.max(0,...STANDS.features.map(f=>+f.properties.fig||0));
@@ -2246,6 +2293,8 @@ function saveGeomEdit(){
   c.ring=roundRing(drawPts);c.props={...c.props,ha:Math.round(ringAreaHa(drawPts)*1000)/1000};
   if(!c.noParent)c.parent=detectParent(c.ring);
   const id=c.id;endDraw();saveActions();applyStands();select(id,{zoom:true});toast('Gränserna sparades');
+  const hzN=plots.filter(o=>o.kind==='hansyn'&&o.standId===id&&o.geom&&o.geom.t==='poly').length;
+  if(hzN)setTimeout(()=>showAsk(`Beståndet har ${hzN} ritade hänsynsytor. Vill du anpassa dem till den nya gränsen? Delar utanför tas bort.`,'Anpassa',()=>clipHzToStand(id).then(n=>toast(`${n} hänsynsytor anpassades`)).catch(e=>toast('Kunde inte anpassa: '+e.message))),300);
 }
 function saveHzArea(){
   const ctx=drawCtx,ring=roundRing(drawPts),lp=labelPoint({geometry:{coordinates:[[ring.concat([ring[0]])]]}});
@@ -2303,6 +2352,7 @@ $('#drawwalk').onclick=async()=>{
   updateDraw();toast('Gå runt ytan. Ett hörn sätts var 10:e meter när GPS-noggrannheten är 15 m eller bättre. Håll skärmen på.');
 };
 $('#drawdone').onclick=()=>{
+  if(drawCtx&&drawCtx.mode==='kzline'){if(drawPts.length<2){toast('Sätt minst två punkter längs stranden');return;}stopWalk();saveKzLine().catch(e=>toast('Kunde inte göra kantzonen: '+e.message));return;}
   if(drawPts.length<3){toast('Sätt minst tre hörn');return;}
   stopWalk();
   if(drawCtx&&drawCtx.mode==='edit')saveGeomEdit();
@@ -2884,6 +2934,7 @@ function openHzNew(pos){
     <label>Beskrivning<input id="hz_text" placeholder="Till exempel: fridlyst oxel vid stigen"></label>
     ${hzPos?`<button class="btn" data-do="hzmk" data-how="here" type="button">Spara här, där du tryckte</button>`:`<button class="btn" data-do="hzmk" data-how="pt" type="button">Placera som punkt på kartan</button><button class="btn" data-do="hzmk" data-how="gps" type="button">Placera på min position (GPS)</button>`}
     <button class="btn" data-do="hzmk" data-how="poly" type="button">Rita en yta</button>
+    <button class="btn sec" data-do="hzmk" data-how="kzline" type="button">Kantzon: rita en linje längs stranden</button><label>Kantzonens bredd, m<input id="hz_w" type="number" min="1" value="10"></label>
     <button class="btn sec" data-do="hzmk" data-how="whole" type="button">Gäller hela figuren</button>
     <button class="btn sec" data-do="qclose" type="button">Avbryt</button>`;
   $('#quickdlg').hidden=false;
@@ -3141,6 +3192,241 @@ function openNoteNew(){
     <label>Text<textarea id="nt_text" rows="3" placeholder="Till exempel: tre vindfällen efter stormen"></textarea></label>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-do="notesave" type="button">${noteGps?'Spara på min position':'Spara'}</button><button class="btn sec" data-do="qclose" type="button">Avbryt</button></div>`;
   $('#quickdlg').hidden=false;
+}
+
+
+/* ---------- LR:s skogsdata (Tapios standard-XML) ---------- */
+const MAINGRP={'1':'Skogsmark','2':'Tvinmark','3':'Impediment'};
+const DEVC={'02':'Klenare gallringsbestånd','03':'Grövre gallringsbestånd','04':'Förnyelsemogen skog','05':'Bestånd i skärmställning','A0':'Kalmark','S0':'Bestånd i fröträdsställning','T1':'Yngre plantbestånd','T2':'Äldre plantbestånd','Y1':'Plantbestånd med överståndare','ER':'Olikåldrigt bestånd'};
+const FERTC={'1':'Lund, motsvarande torvmark','2':'Lundartad mo, motsvarande torvmark och örttorvmo','3':'Frisk mo, motsvarande torvmark och torvmo av blåbärstyp','4':'Torr mo, motsvarande torvmark och torvmo','5':'Karg mo, motsvarande torvmark och torvmo','6':'Lavmo, motsvarande torvmark','7':'Bergbundna marker och sandfält','8':'Skog i höjdläge och fjäll'};
+const SPC={'1':'Tall','2':'Gran','3':'Vårtbjörk','4':'Glasbjörk','5':'Asp','6':'Gråal','7':'Klibbal','8':'Annat barrträd','9':'Annat lövträd','29':'Lövträd'};
+const CUTC={'1':'Avlägsnande av överståndare','2':'Första gallring','3':'Gallring','4':'Kant- och teghuggning','5':'Kalavverkning','6':'Avverkning i lågskärm','7':'Avverkning i skärmställning','8':'Avverkning i fröträdsställning'};
+const SILVC={'450':'Förröjning','501':'Markberedning','510':'Fläckmarkberedning','520':'Markberedning (högläggning)','530':'Markberedning (harvning)','740':'Plantskogsvård'};
+const spGroup=c=>c==='1'?'Tall':c==='2'?'Gran':'Löv';
+function lrSkogstyp(fert){const s=String(fert||'');if(/^Lund,/.test(s))return 'Lund (lundartad)';if(/^Lundartad/.test(s))return 'Harsyre-blåbärstyp';if(/^Frisk/.test(s))return 'Blåbärstyp';if(/^Torr/.test(s))return 'Lingontyp';if(/^Karg/.test(s))return 'Ljungtyp';if(/^Lavmo/.test(s))return 'Lavtyp';return null;}
+function convertForestXML(text,current){
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  if(doc.getElementsByTagName('parsererror').length)throw new Error('Filen är inte giltig XML');
+  const kids=(el,n)=>[...el.getElementsByTagNameNS('*',n)];
+  const v=(el,n)=>{const x=el.getElementsByTagNameNS('*',n)[0];return x?x.textContent.trim():null;};
+  const num=x=>x==null||x===''?null:Number(x);
+  const cur=new Map((current||[]).map(f=>[f.properties.id,f.properties]));
+  const stands=kids(doc,'Stand');if(!stands.length)throw new Error('Filen innehåller inga bestånd (Stand)');
+  // lär koder från befintliga bestånd så att texterna blir desamma som förut
+  const learn={mark:{},dran:{},till:{}};
+  stands.forEach(s=>{const id=num(v(s,'StandNumber')),p=cur.get(id);if(!p)return;learn.mark[v(s,'SoilType')]=p.mark;learn.dran[v(s,'DrainageState')]=p.dran;learn.till[v(s,'Accessibility')]=p.till;});
+  const rd=x=>Math.round(x*1e6)/1e6,r1=x=>x==null?null:Math.round(x*10)/10;
+  const out=[],newIds=[];
+  stands.forEach(s=>{
+    const id=num(v(s,'StandNumber'));if(!Number.isFinite(id))return;
+    const polys=kids(s,'Polygon').map(pg=>{
+      const ring=b=>{const c=b.getElementsByTagNameNS('*','coordinates')[0];return c?c.textContent.trim().split(/\s+/).map(t=>{const [x,y]=t.split(',').map(Number);return tm35ToLonLat(x,y).map(rd);}):null;};
+      const outer=kids(pg,'outerBoundaryIs')[0],inner=kids(pg,'innerBoundaryIs');
+      return [ring(outer),...inner.map(ring)].filter(Boolean);
+    }).filter(p=>p.length&&p[0].length>=4);
+    if(!polys.length)return;
+    const old=cur.get(id)||{};if(!cur.has(id))newIds.push(id);
+    const strata=kids(s,'TreeStratum').map(t=>({sp:v(t,'TreeSpecies'),st:v(t,'Storey'),age:num(v(t,'Age')),g:num(v(t,'BasalArea')),n:num(v(t,'StemCount')),d:num(v(t,'MeanDiameter')),h:num(v(t,'MeanHeight')),v:num(v(t,'Volume')),saw:num(v(t,'SawLogVolume')),pulp:num(v(t,'PulpWoodVolume')),gro:num(v(t,'VolumeGrowth'))}));
+    const sm=kids(s,'TreeStandSummary')[0];
+    const ops=kids(s,'Operation').map(o=>{const silv=o.getElementsByTagNameNS('*','Silviculture').length>0,code=v(o,'OperationType');return {kind:silv?'silv':'cut',code,year:num(v(o,'ProposalYear')),name:silv?(SILVC[code]||`Skogsvårdsåtgärd (kod ${code})`):(CUTC[code]||`Avverkning (kod ${code})`)};}).filter(o=>o.year);
+    const sv=n=>sm?num(v(sm,n)):null;
+    const props=Object.assign({},old,{
+      id,fig:old.fig??null,ha:Math.round((num(v(s,'Area'))||0)*1000)/1000,
+      grp:MAINGRP[v(s,'MainGroup')]||old.grp||'Skogsmark',
+      utv:DEVC[v(s,'DevelopmentClass')]||(v(s,'DevelopmentClass')?old.utv:null)||null,
+      tsl:(()=>{const c=sm?v(sm,'MainTreeSpecies'):null;const t=c?SPC[c]:null;return t==='Lövträd'||t==='Tall'||t==='Gran'?t:(t?(/björk/i.test(t)?'Vårtbjörk':'Lövträd'):(old.tsl??null));})(),
+      fert:FERTC[v(s,'FertilityClass')]||old.fert||'',
+      mark:old.mark||learn.mark[v(s,'SoilType')]||'',dran:old.dran||learn.dran[v(s,'DrainageState')]||'',till:old.till||learn.till[v(s,'Accessibility')]||'',
+      vol:r1(sv('Volume'))??old.vol??0,timmer:r1(sv('SawLogVolume'))??old.timmer??0,massa:r1(sv('PulpWoodVolume'))??old.massa??0,
+      cutR:num(v(s,'CuttingRestriction'))||0,silvR:num(v(s,'SilvicultureRestriction'))||0,
+      lrAge:sv('MeanAge'),lrG:sv('BasalArea'),lrN:sv('StemCount'),lrD:sv('MeanDiameter'),lrH:sv('MeanHeight'),gro:sv('VolumeGrowth'),
+      strata,lrOps:ops,scan:v(s,'StandBasicDataDate')||v(s,'TreeStandDataDate')||null,src:'LR XML'
+    });
+    out.push({type:'Feature',geometry:{type:'MultiPolygon',coordinates:polys},properties:props});
+  });
+  return {fc:{type:'FeatureCollection',features:out},newIds};
+}
+function askFigNumbers(fc,newIds,done){
+  if(!newIds.length){done(fc);return;}
+  let next=Math.max(0,...fc.features.map(f=>+f.properties.fig||0),...STANDS.features.map(f=>+f.properties.fig||0));
+  $('#quickbox').innerHTML=`<b style="font-size:17px">Nya bestånd i LR:s data</b><div class="small muted">Filen har bestånd som inte fanns förut. Ge dem figurnummer.</div>`+newIds.map(id=>{const p=fc.features.find(f=>f.properties.id===id).properties;next++;return `<label>Bestånd ${id} · ${esc(p.grp)} · ${nf(p.ha,2)} ha${p.utv?' · '+esc(p.utv.toLowerCase()):''}<input type="number" min="1" data-newfig="${id}" value="${next}"></label>`;}).join('')+`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-do="newfigok" type="button">Fortsätt</button><button class="btn sec" data-do="qclose" type="button">Avbryt</button></div>`;
+  window.__newFigCb=()=>{document.querySelectorAll('[data-newfig]').forEach(i=>{const f=fc.features.find(x=>x.properties.id===+i.dataset.newfig);if(f)f.properties.fig=+i.value||null;});$('#quickdlg').hidden=true;done(fc);};
+  $('#quickdlg').hidden=false;
+}
+/* ---------- Uppräkning från skanningen till i dag ---------- */
+function growSeasons(scan,now){
+  const d=new Date(scan),n=now||new Date();if(isNaN(d))return 0;
+  const sy=d.getFullYear(),ny=n.getFullYear(),seas=(y,from,to)=>{const a=new Date(y,4,1),b=new Date(y,8,30);const s=Math.max(a,from),e=Math.min(b,to);return Math.max(0,(e-s)/(b-a));};
+  if(ny<sy)return 0;if(ny===sy)return seas(sy,d,n);
+  return seas(sy,d,new Date(sy,11,31))+Math.max(0,ny-sy-1)+seas(ny,new Date(ny,0,1),n);
+}
+function feltSince(id,scan){
+  const sy=scan?String(scan).slice(0,10):'2022-06-12';
+  return actions.some(a=>a.standId===id&&a.status==='utford'&&['Slutavverkning','Gallring','Avlägsnande av överståndare'].includes(a.type)&&(a.date?a.date>=sy:(+a.year>+sy.slice(0,4))));
+}
+function volNow(p){
+  const e=edits[p.id]||{};
+  if(e.vol!=null)return {v:p.vol,how:'egen'};
+  if(!(p.gro>0)||!p.scan)return {v:p.vol,how:'lr'};
+  if(feltSince(p.id,p.scan))return {v:p.vol,how:'avverkad'};
+  const s=growSeasons(p.scan);return {v:Math.round((p.vol+p.gro*s)*10)/10,how:'upp',s,base:p.vol};
+}
+const volNowTot=p=>volNow(p).v*p.ha;
+/* ---------- Kol ---------- */
+const CO2_STEM={Tall:0.716,Gran:0.698,'Löv':0.891};   // t CO₂ per m³ stamved, SYKE (efter Luke)
+const CO2_WHOLE=1.9;    // hela trädet (grenar, barr, stubbe, rötter) ≈ 1,9 × stamveden, som i Skogsvårdsföreningens planer
+function standCO2(p){
+  const vn=volNow(p).v,ha=p.ha;let stem=0,gro=0;
+  if(p.strata&&p.strata.length){const tv=p.strata.reduce((a,t)=>a+(t.v||0),0)||1;p.strata.forEach(t=>{const f=CO2_STEM[spGroup(t.sp)];stem+=(t.v||0)/tv*vn*ha*f;gro+=(t.gro||0)*ha*f;});}
+  else{const f=CO2_STEM[p.tsl==='Gran'?'Gran':p.tsl==='Tall'?'Tall':'Löv'];stem=vn*ha*f;gro=(p.gro||0)*ha*f;}
+  return {stem,whole:stem*CO2_WHOLE,groStem:gro,groWhole:gro*CO2_WHOLE};
+}
+/* ---------- Kortet: LR:s uppgifter ---------- */
+function lrBlockHTML(p){
+  let h='';
+  const vn=volNow(p);
+  if(vn.how==='upp')h+=`<p class="small"><b>I dag cirka ${nf(vn.v,0)} m³/ha</b> (${nf(vn.v*p.ha,0)} m³ för figuren): LR:s ${nf(vn.base,0)} m³/ha från skanningen ${esc(String(p.scan).slice(0,10))} plus ${nf(p.gro,1)} m³/ha och år i ${nf(vn.s,1)} växtsäsonger.</p>`;
+  else if(vn.how==='avverkad')h+=`<p class="small muted">Ingen uppräkning från skanningen, eftersom figuren har avverkats eller gallrats efter den.</p>`;
+  if(p.lrAge!=null||p.lrG!=null)h+=`<table class="kv"><tr><td colspan="2"><b>Enligt LR (${esc(String(p.scan||'').slice(0,4))})</b></td></tr>${p.lrAge!=null?`<tr><td>Medelålder</td><td>${nf(p.lrAge,0)} år</td></tr>`:''}${p.lrG!=null?`<tr><td>Grundyta</td><td>${nf(p.lrG,1)} m²/ha</td></tr>`:''}${p.lrN!=null?`<tr><td>Stamantal</td><td>${nf(p.lrN,0)} per ha</td></tr>`:''}${p.lrD!=null?`<tr><td>Medeldiameter</td><td>${nf(p.lrD,1)} cm</td></tr>`:''}${p.lrH!=null?`<tr><td>Medelhöjd</td><td>${nf(p.lrH,1)} m</td></tr>`:''}${p.gro!=null?`<tr><td>Tillväxt</td><td>${nf(p.gro,1)} m³/ha och år</td></tr>`:''}</table>`;
+  if(p.strata&&p.strata.length)h+=`<div style="overflow-x:auto"><table><tr><th>Trädslag</th><th class="n">Ålder</th><th class="n">Grundyta</th><th class="n">Höjd</th><th class="n">m³/ha</th></tr>${p.strata.map(t=>`<tr><td>${esc(SPC[t.sp]||'Kod '+t.sp)}${t.st==='2'?' <span class="small muted">(underväxt)</span>':''}</td><td class="n">${nf(t.age,0)}</td><td class="n">${nf(t.g,1)}</td><td class="n">${nf(t.h,1)}</td><td class="n">${nf(t.v,1)}</td></tr>`).join('')}</table></div>`;
+  const e=edits[p.id]||{},sug=lrSkogstyp(p.fert);
+  if(!e.skogstyp&&sug)h+=`<div class="act-item" style="background:#e3f2fd;border-color:#bbdefb"><div class="small">LR:s bördighetsklass motsvarar skogstypen <b>${esc(sug)}</b>.</div><div class="links"><button class="lnk" data-do="usesite" data-v="${esc(sug)}">Använd ${esc(sug.toLowerCase())}</button></div></div>`;
+  if(p.lrOps&&p.lrOps.length){const y=new Date().getFullYear();h+=`<div class="small" style="margin-top:8px"><b>LR:s förslag</b> <span class="basis i">Indikation</span></div><div class="small muted">Beräknade från laserdata, inte mätta. Använd Kontrollera figuren för att avgöra.</div><ul class="small" style="margin:4px 0 0 18px;padding:0">${p.lrOps.slice().sort((a,b)=>a.year-b.year).map(o=>`<li>${esc(o.name)} ${o.year}${o.year<y?' <span class="muted">(passerat)</span>':''}</li>`).join('')}</ul>`;}
+  return h;
+}
+/* ---------- Översikt och rapport ---------- */
+function ovData(){
+  const F=BASE_STANDS.features.map(f=>eff(f.properties.id)).concat(customStands.map(c=>eff(c.id)));
+  const areaGrp={Skogsmark:0,Tvinmark:0,Impediment:0};let V=0,V22=0,G=0,co=0,cow=0,cog=0,cogw=0;
+  const utv={},fert={},sp={Tall:{saw:0,pulp:0},Gran:{saw:0,pulp:0},'Löv':{saw:0,pulp:0}};
+  F.forEach(p=>{if(areaGrp[p.grp]!=null)areaGrp[p.grp]+=p.ha;const vn=volNow(p);V+=vn.v*p.ha;V22+=(p.vol||0)*p.ha;G+=(p.gro||0)*p.ha;const c=standCO2(p);co+=c.stem;cow+=c.whole;cog+=c.groStem;cogw+=c.groWhole;
+    if(p.grp==='Skogsmark'){const u=p.utv||'Ej angivet';(utv[u]??={ha:0,v:0,age:0,an:0});utv[u].ha+=p.ha;utv[u].v+=vn.v*p.ha;if(p.lrAge){utv[u].age+=p.lrAge*p.ha;utv[u].an+=p.ha;}
+      const fk=(p.fert||'Ej angivet').split(',')[0];fert[fk]=(fert[fk]||0)+p.ha;}
+    const scale=p.vol>0?vn.v/p.vol:1;
+    if(p.strata&&p.strata.length)p.strata.forEach(t=>{const g=spGroup(t.sp);sp[g].saw+=(t.saw||0)*scale*p.ha;sp[g].pulp+=(t.pulp||0)*scale*p.ha;});
+    else{const g=p.tsl==='Gran'?'Gran':p.tsl==='Tall'?'Tall':'Löv';sp[g].saw+=(p.timmer||0)*scale*p.ha;sp[g].pulp+=(p.massa||0)*scale*p.ha;}
+  });
+  const hz=F.reduce((a,p)=>a+hzAreaHa(p.id),0);
+  return {areaGrp,V,V22,G,co,cow,cog,cogw,utv,fert,sp,hz,ha:F.reduce((a,p)=>a+p.ha,0)};
+}
+const bar=(lbl,val,max,txt,col)=>`<div class="ovbar"><span class="ovl">${esc(lbl)}</span><span class="ovt"><i style="width:${max>0?Math.max(1,100*val/max):0}%;background:${col||'#4f8a5b'}"></i></span><span class="ovv">${txt}</span></div>`;
+function ovHTML(){
+  const D=ovData(),y=new Date().getFullYear(),sk=D.areaGrp.Skogsmark||1;
+  const card=(t,v,s)=>`<div class="ovcard"><div class="ovc1">${t}</div><div class="ovc2">${v}</div>${s?`<div class="ovc3">${s}</div>`:''}</div>`;
+  let h=`<div class="ovgrid">${card('Areal',nf(D.ha,1)+' ha',`Skogsmark ${nf(D.areaGrp.Skogsmark,1)} · tvinmark ${nf(D.areaGrp.Tvinmark,1)} · impediment ${nf(D.areaGrp.Impediment,1)}`)}
+    ${card('Virkesförråd i dag','ca '+nf(D.V,0)+' m³',`LR 2022: ${nf(D.V22,0)} m³ · uppräknat med LR:s tillväxt`)}
+    ${card('Tillväxt',nf(D.G,0)+' m³/år',`i medeltal ${nf(D.G/Math.max(D.ha,1e-9),1)} m³/ha på all mark`)}
+    ${card('Kol i träden',nf(D.cow,0)+' t CO₂',`Stamveden ${nf(D.co,0)} t · inlagring ca ${nf(D.cogw,0)} t CO₂/år`)}
+    ${card('Hänsyn',nf(D.hz,2)+' ha',`${plots.filter(p=>p.kind==='hansyn').length} hänsynsobjekt`)}</div>`;
+  const U=Object.entries(D.utv).sort((a,b)=>b[1].ha-a[1].ha),mu=Math.max(...U.map(x=>x[1].ha),1);
+  h+=`<h3>Utvecklingsklasser på skogsmark</h3>`+U.map(([k,x])=>bar(k,x.ha,mu,`${nf(x.ha,1)} ha${x.an?' · '+nf(x.age/x.an,0)+' år':''} · ${nf(x.v/Math.max(x.ha,1e-9),0)} m³/ha`)).join('');
+  const Fe=Object.entries(D.fert).sort((a,b)=>b[1]-a[1]),mf=Math.max(...Fe.map(x=>x[1]),1);
+  h+=`<h3>Växtplatser på skogsmark</h3>`+Fe.map(([k,v])=>bar(k,v,mf,`${nf(v,1)} ha · ${nf(100*v/sk,0)} %`,'#8d6e63')).join('');
+  const S=Object.entries(D.sp),ms=Math.max(...S.map(([k,x])=>x.saw+x.pulp),1);
+  h+=`<h3>Virkesförråd per trädslag i dag</h3>`+S.map(([k,x])=>`<div class="ovbar"><span class="ovl">${k==='Löv'?'Lövträd':k}</span><span class="ovt"><i style="width:${100*x.saw/ms}%;background:#2e7d32"></i><i style="width:${100*x.pulp/ms}%;background:#f2a54a"></i></span><span class="ovv">${nf(x.saw+x.pulp,0)} m³</span></div>`).join('')+`<div class="small muted"><i class="ovk" style="background:#2e7d32"></i> timmer <i class="ovk" style="background:#f2a54a"></i> massaved. Timmer och massa räknas om i samma proportion som uppräkningen.</div>`;
+  h+=`<h3>Prognos utan avverkningar</h3><table><tr><th>År</th><th class="n">Volym, m³</th><th class="n">Kol i träden, t CO₂</th></tr>${[0,5,10,15].map(t=>`<tr><td>${y+t}</td><td class="n">${nf(D.V+D.G*t,0)}</td><td class="n">${nf(D.cow+D.cogw*t,0)}</td></tr>`).join('')}</table><div class="small muted">Rak framskrivning med LR:s tillväxt. Avverkningar och att tillväxten ändras med åldern ingår inte.</div>`;
+  const per=[['Försenade',a=>a.year<y],[`${y}–2030`,a=>a.year>=y&&a.year<=2030],['2031–2035',a=>a.year>=2031&&a.year<=2035],['Senare',a=>a.year>2035]];
+  h+=`<h3>Planerade åtgärder per period</h3><table><tr><th>Period</th><th>Åtgärder</th><th class="n">ha</th></tr>${per.map(([n,fn])=>{const as=actions.filter(a=>a.status==='planerad'&&fn(a));if(!as.length)return '';const by={};as.forEach(a=>{const k=a.type;(by[k]??={n:0,ha:0});by[k].n++;by[k].ha+=eff(a.standId).ha||0;});return `<tr><td>${n}</td><td>${Object.entries(by).map(([k,x])=>`${esc(k)} (${x.n})`).join(', ')}</td><td class="n">${nf(as.reduce((s,a)=>s+(eff(a.standId).ha||0),0),1)}</td></tr>`;}).join('')}</table>`;
+  const hzT={};plots.filter(p=>p.kind==='hansyn').forEach(o=>{const n=(HTYPES[o.htype]||HTYPES.annat).n;hzT[n]=(hzT[n]||0)+1;});
+  h+=`<h3>Naturvård och hänsyn</h3><p class="small">Hänsynsytor cirka ${nf(D.hz,2)} ha (${nf(100*D.hz/sk,1)} % av skogsmarken). ${Object.entries(hzT).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')||'Inga objekt.'}</p>`;
+  h+=`<p class="small muted">Kol: stamveden räknas med 0,72 (tall), 0,70 (gran) och 0,89 (löv) ton CO₂ per m³ enligt SYKE och Luke. Hela trädet med grenar, barr och rötter uppskattas till 1,9 gånger stamveden, ungefär som i Skogsvårdsföreningens planer. Siffrorna är vägledande och inte en beräkning av kolkrediter.</p>`;
+  return h;
+}
+function openOverview(){$('#ovbody').innerHTML=ovHTML();$('#ovview').hidden=false;$('#ovbody').scrollTop=0;}
+function printPlan(){
+  const rows=STANDS.features.map(f=>eff(f.properties.id)).sort((a,b)=>(+a.fig-+b.fig)||(a.id-b.id)).map(p=>{const vn=volNow(p);const pa=actions.filter(a=>a.standId===p.id&&a.status==='planerad').map(a=>`${a.type}${a.sub?' '+a.sub.toLowerCase():''} ${a.year}`).join('; ');return `<tr><td>${esc(fl(p))}</td><td>${esc(p.grp||'')}</td><td class="n">${nf(p.ha,2)}</td><td>${esc(p.utv||'')}</td><td>${esc(p.tsl||'')}</td><td class="n">${nf(vn.v,0)}</td><td class="n">${p.lrAge!=null?nf(p.lrAge,0):''}</td><td>${esc(pa)}</td></tr>`;}).join('');
+  $('#printarea').innerHTML=`<h1>Skogsbruksplan · fastighet ${esc(PROP)}</h1><div class="small">Utskriven ${todayStr()}. Beståndsdata från landskapsregeringen (skanning 2022), uppräknad till i dag, samt egna mätningar och åtgärder.</div>${ovHTML()}<h3>Figurer</h3><table><tr><th>Figur</th><th>Huvudgrupp</th><th class="n">ha</th><th>Utvecklingsklass</th><th>Trädslag</th><th class="n">m³/ha i dag</th><th class="n">Ålder</th><th>Planerade åtgärder</th></tr>${rows}</table>`;
+  window.print();
+}
+/* ---------- Kantzoner från Lantmäteriverkets vattendata ---------- */
+let turfP=null;
+function loadTurf(){
+  if(window.turf)return Promise.resolve(window.turf);
+  if(turfP)return turfP;
+  const tryUrl=u=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=()=>window.turf?res(window.turf):rej(new Error('turf saknas'));s.onerror=()=>rej(new Error('kunde inte ladda '+u));document.head.appendChild(s);});
+  turfP=tryUrl('https://cdnjs.cloudflare.com/ajax/libs/Turf.js/6.5.0/turf.min.js').catch(()=>tryUrl('https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js')).catch(e=>{turfP=null;throw e;});
+  return turfP;
+}
+prefs.kzW=Object.assign({sjo:10,hav:15},prefs.kzW||{});
+let KZ={water:null,sugs:[],status:''};
+const kzGroup=L.layerGroup().addTo(map);
+const MML_FEAT='https://avoin-paikkatieto.maanmittauslaitos.fi/maastotiedot/features/v1';
+async function fetchWater(){
+  if(!mmlKey)throw new Error('Lantmäteriverkets API-nyckel saknas. Lägg in den överst under Data.');
+  const j=async u=>{const r=await fetch(u,{headers:{Accept:'application/geo+json, application/json'}});if(!r.ok)throw new Error(`Lantmäteriverket svarade ${r.status}`);return r.json();};
+  const cols=await j(`${MML_FEAT}/collections?f=json&api-key=${encodeURIComponent(mmlKey)}`);
+  const ids=(cols.collections||[]).map(c=>c.id);
+  let want=ids.filter(i=>/^(jarvi|meri|virtavesialue)$/.test(i));
+  if(!want.length)want=ids.filter(i=>/jarvi|meri|vesialue/.test(i));
+  if(!want.length)throw new Error('Hittade inga vattenlager hos Lantmäteriverket.');
+  const b=bounds&&bounds.isValid()?bounds.pad(0.05):null;if(!b)throw new Error('Beståndsdata saknas');
+  const bbox=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].map(x=>x.toFixed(6)).join(',');
+  const feats=[];
+  for(const id of want){
+    let url=`${MML_FEAT}/collections/${id}/items?f=json&limit=1000&bbox=${bbox}&api-key=${encodeURIComponent(mmlKey)}`,pages=0;
+    while(url&&pages<20){const d=await j(url);(d.features||[]).forEach(f=>{if(f.geometry&&/Polygon/.test(f.geometry.type)){f.properties=Object.assign({},f.properties,{_kind:id==='meri'?'hav':'sjo'});feats.push(f);}});const nx=(d.links||[]).find(l=>l.rel==='next');url=nx?nx.href:null;pages++;}
+  }
+  return {feats,cols:want};
+}
+async function computeKantzoner(){
+  const T=await loadTurf();
+  const sugs=[];
+  const done=new Set(plots.filter(p=>p.kind==='hansyn'&&p.htype==='kantzon'&&p.geom&&p.geom.t==='poly'&&p.src==='Lantmäteriverket').map(p=>p.standId));
+  BASE_STANDS.features.forEach(f=>{
+    const p=eff(f.properties.id);if(p.grp==='Impediment'||done.has(p.id))return;
+    const sf={type:'Feature',properties:{},geometry:f.geometry},sb=T.bbox(sf);
+    KZ.water.forEach(w=>{
+      const wd=w.properties._kind==='hav'?prefs.kzW.hav:prefs.kzW.sjo,dl=wd/111320,dlon=wd/(111320*Math.cos(sb[1]*Math.PI/180));
+      const bb=[sb[0]-dlon*2,sb[1]-dl*2,sb[2]+dlon*2,sb[3]+dl*2];
+      const wb=T.bbox(w);if(wb[0]>bb[2]||wb[2]<bb[0]||wb[1]>bb[3]||wb[3]<bb[1])return;
+      let clip;try{clip=T.bboxClip(w,bb);}catch(e){return;}
+      if(!clip||!clip.geometry||!clip.geometry.coordinates.length)return;
+      let buf;try{buf=T.buffer(clip,wd,{units:'meters'});}catch(e){return;}
+      let x=null;try{x=T.intersect(sf,buf);}catch(e){x=null;}
+      if(!x)return;const ha=T.area(x)/10000;if(ha<0.002)return;
+      sugs.push({sid:p.id,kind:w.properties._kind,w:wd,ha,geom:x.geometry});
+    });
+  });
+  KZ.sugs=sugs;renderKZ();return sugs;
+}
+function renderKZ(){
+  kzGroup.clearLayers();if(!prefs.kzsug)return;
+  KZ.sugs.forEach((s,i)=>{
+    const lyr=L.geoJSON({type:'Feature',geometry:s.geom,properties:{}},{style:{color:'#e65100',weight:2,dashArray:'5 4',fillOpacity:.3}}).addTo(kzGroup);
+    hzHatch(lyr,'kantzon');
+    lyr.bindPopup(()=>`<b>Kantzon, förslag</b> · figur ${esc(fl(eff(s.sid)))}<div class="small">${s.w} m mot ${s.kind==='hav'?'havet':'sjö eller träsk'}, cirka ${nf(s.ha,2)} ha. Från Lantmäteriverkets vattendata.</div><div style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap"><button class="lnk" data-do="kzok" data-i="${i}">Godkänn som hänsynsyta</button><button class="lnk" data-do="kzokfig" data-sid="${s.sid}">Godkänn alla i figuren</button></div>`);
+  });
+}
+function kzApprove(list){
+  const now=new Date().toISOString();let n=0;
+  list.forEach(s=>{const polys=s.geom.type==='Polygon'?[s.geom.coordinates]:s.geom.coordinates;polys.forEach(pc=>{const r=pc[0].slice(0,-1).map(c=>[Math.round(c[0]*1e6)/1e6,Math.round(c[1]*1e6)/1e6]);if(r.length<3)return;plots.push({id:uid(),standId:s.sid,kind:'hansyn',htype:'kantzon',text:`Kantzon ${s.w} m mot ${s.kind==='hav'?'havet':'sjö eller träsk'} (får inte avverkas)`,src:'Lantmäteriverket',approx:false,whole:false,geom:{t:'poly',r},created:now});n++;});});
+  KZ.sugs=KZ.sugs.filter(s=>!list.includes(s));saveActions();renderKZ();renderHansyn();renderCard();toast(`${n} kantzoner sparades som hänsynsytor`);
+}
+async function clipHzToStand(id){
+  const T=await loadTurf(),f=byId.get(id);if(!f)return 0;let n=0;
+  const sf={type:'Feature',properties:{},geometry:f.geometry};
+  plots.filter(o=>o.kind==='hansyn'&&o.standId===id&&o.geom&&o.geom.t==='poly').forEach(o=>{
+    let x=null;try{x=T.intersect(sf,{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[o.geom.r.concat([o.geom.r[0]])]}});}catch(e){}
+    if(!x){plots=plots.filter(p=>p!==o);n++;return;}
+    const polys=x.geometry.type==='Polygon'?[x.geometry.coordinates]:x.geometry.coordinates;const big=polys.sort((a,b)=>T.area({type:'Polygon',coordinates:b})-T.area({type:'Polygon',coordinates:a}))[0];
+    o.geom={t:'poly',r:big[0].slice(0,-1).map(c=>[Math.round(c[0]*1e6)/1e6,Math.round(c[1]*1e6)/1e6])};n++;
+  });
+  saveActions();renderHansyn();renderCard();return n;
+}
+async function saveKzLine(){
+  const ctx=drawCtx,T=await loadTurf(),f=byId.get(ctx.standId);
+  const line={type:'Feature',properties:{},geometry:{type:'LineString',coordinates:drawPts.map(p=>p.slice())}};
+  const buf=T.buffer(line,ctx.width,{units:'meters'});
+  let x=null;try{x=T.intersect({type:'Feature',properties:{},geometry:f.geometry},buf);}catch(e){}
+  endDraw();
+  if(!x){toast('Linjen ligger utanför figuren');return;}
+  kzApprove([{sid:ctx.standId,kind:'linje',w:ctx.width,ha:T.area(x)/10000,geom:x.geometry}]);
+  const last=plots.filter(p=>p.kind==='hansyn'&&p.standId===ctx.standId).slice(-1)[0];if(last){last.text=ctx.text||`Kantzon ${ctx.width} m (ritad längs stranden)`;last.src='Egen';saveActions();renderCard();}
+}
+function kzDataHTML(){
+  return `<h3>Kantzoner mot vatten</h3><p class="small muted">Appen hämtar hav, sjöar och vattendrag från Lantmäteriverkets terrängdatabas med din API-nyckel och föreslår en kantzon i varje figur som gränsar mot vatten. Vattnet visas inte på kartan, bara förslagen. Bredden är ett förval enligt certifieringskraven (10 m mot sjöar, 15 m mot hav). Kontrollera vad som gäller för er.</p>
+    <div class="two"><label>Mot sjöar och träsk, m<input id="kzw_sjo" type="number" min="1" value="${prefs.kzW.sjo}"></label><label>Mot hav, m<input id="kzw_hav" type="number" min="1" value="${prefs.kzW.hav}"></label></div>
+    <p><button class="btn sec" data-do="kztest" type="button">Hämta vattendata och föreslå kantzoner</button></p><div class="small" id="kzstatus">${esc(KZ.status||'')}</div>`;
 }
 
 /* ---------- Guidade kontroller: plantbestånd, virke, gallring (Tapio), slutavverkning (förordningen) ---------- */
@@ -3413,6 +3699,7 @@ window.confirm=function(msg){
 let backGuard=false,backSkip=false;
 function topCloser(){
   if(!$('#askdlg').hidden)return askCancel;
+  if(!$('#ovview').hidden)return ()=>{$('#ovview').hidden=true;};
   if(!$('#measure').hidden)return closeMeasure;
   for(const id of ['quickdlg','standdlg','prepdlg'])if($('#'+id)&&!$('#'+id).hidden)return ()=>{$('#'+id).hidden=true;};
   if(drawMode)return ()=>{if(!drawPts.length){endDraw();return;}showAsk('Avbryta ritningen? Hörnen du satt försvinner.','Avbryt ritningen',()=>endDraw(),true);};
@@ -3665,7 +3952,7 @@ window.addEventListener('offline',()=>{updateCloudChip();});
 
 /* ---------- init ---------- */
 loadActions();
-function updateHeader(){let N=STANDS.features.length,H=0,V=0,U=0;STANDS.features.forEach(f=>{const p=eff(f.properties.id);H+=p.ha;V+=volTot(p);if(staleInfo(p.id))U+=volTot(p);});
+function updateHeader(){let N=STANDS.features.length,H=0,V=0,U=0;STANDS.features.forEach(f=>{const p=eff(f.properties.id);H+=p.ha;V+=volNowTot(p);if(staleInfo(p.id))U+=volNowTot(p);});
   $('#hsum').textContent=`${nf(H,1)} ha · ${N} bestånd · ca ${nf(V)} m³${U>=1?`, varav ca ${nf(U)} osäkra`:''}`;}
 updateHeader();
 renderLegend();renderCard();renderActs();renderTable();renderData();
@@ -3677,7 +3964,7 @@ setBase(prefs.base,true);setOverlay('prop',prefs.prop,true);setOverlay('ids',pre
 ['forn','nat','n2k'].forEach(k=>setLR(k,!!prefs[k]));
 setSize(2);
 renderLooseMarkers();renderPtMarkers();try{renderNotes();}catch(e){}
-$('#hzctl').innerHTML=`<div class="row"><input type="checkbox" id="hz_badge" ${prefs.hz.badge?'checked':''}><label for="hz_badge">Markera figurer med hänsyn (!)</label></div>`+Object.entries(HTYPES).map(([k,T])=>`<div class="row"><input type="checkbox" id="hz_${k}" ${prefs.hz[k]?'checked':''}><label for="hz_${k}"><span class="hzpt inline" style="background:${T.c}">${T.sym}</span> ${esc(T.n)}</label></div>`).join('');
+$('#hzctl').innerHTML=`<div class="row"><input type="checkbox" id="kzsug" ${prefs.kzsug?'checked':''}><label for="kzsug">Kantzoner (förslag)</label></div><div class="row"><input type="checkbox" id="hz_badge" ${prefs.hz.badge?'checked':''}><label for="hz_badge">Markera figurer med hänsyn (!)</label></div>`+Object.entries(HTYPES).map(([k,T])=>`<div class="row"><input type="checkbox" id="hz_${k}" ${prefs.hz[k]?'checked':''}><label for="hz_${k}"><span class="hzpt inline" style="background:${T.c}">${T.sym}</span> ${esc(T.n)}</label></div>`).join('');
 try{renderHansyn();}catch(e){}
 try{if(!localStorage.getItem('skogsplan:intro1')&&!DEMO_BANNER)setTimeout(()=>{if($('#loginview').hidden)showIntro();},1200);}catch(e){}
 $('#demobar').hidden=!DEMO_BANNER;
